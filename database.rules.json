@@ -1,0 +1,80 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "config": {
+      ".read": true,
+      "initialise": {
+        ".write": "auth != null && !data.exists() && newData.val() === true"
+      },
+      "campagneCourante": {
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification'))"
+      }
+    },
+    "utilisateurs": {
+      ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin') || (auth != null && auth.uid === $uid && !root.child('config/initialise').exists())",
+        "mustChange": {
+          ".write": "auth != null && auth.uid === $uid && newData.val() === false"
+        }
+      }
+    },
+    "motsDePasse": {
+      ".read": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin')",
+      "$uid": {
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin') || (auth != null && auth.uid === $uid)"
+      }
+    },
+    "ateliers": {
+      ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
+      ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification'))"
+    },
+    "referentiels": {
+      ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
+      ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification'))"
+    },
+    "referentielsHistorique": {
+      ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
+      "$k": {
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification')) && !data.exists()"
+      }
+    },
+    "journal": {
+      ".read": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification'))",
+      "$k": {
+        ".write": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && !data.exists() && newData.child('auteur').val() === auth.uid"
+      }
+    },
+    "campagnes": {
+      ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
+      "$c": {
+        "meta": {
+          ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification'))"
+        },
+        "fiches": {
+          "$f": {
+            ".write": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('campagnes/' + $c + '/meta/statut').val() === 'ouverte' && (!data.exists() || data.child('atelierKey').val() === newData.child('atelierKey').val()) && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || ((root.child('utilisateurs/' + auth.uid).child('role').val() === 'compteur' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'responsable') && root.child('utilisateurs/' + auth.uid).child('ateliers/' + newData.child('atelierKey').val()).val() === true))"
+          }
+        },
+        "lignes": {
+          "$l": {
+            ".write": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && newData.exists() && root.child('campagnes/' + $c + '/meta/statut').val() === 'ouverte' && (!data.exists() || data.child('atelierKey').val() === newData.child('atelierKey').val()) && root.child('campagnes/' + $c + '/clotures/' + newData.child('atelierKey').val() + '/statut').val() !== 'cloture' && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || ((root.child('utilisateurs/' + auth.uid).child('role').val() === 'compteur' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'responsable') && root.child('utilisateurs/' + auth.uid).child('ateliers/' + newData.child('atelierKey').val()).val() === true))",
+            ".validate": "newData.hasChildren(['fiche', 'atelier', 'atelierKey', 'article', 'qte', 'auteur'])"
+          }
+        },
+        "justifs": {
+          "$at": {
+            ".write": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('campagnes/' + $c + '/meta/statut').val() === 'ouverte' && root.child('campagnes/' + $c + '/clotures/' + $at + '/statut').val() !== 'cloture' && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || (root.child('utilisateurs/' + auth.uid).child('role').val() === 'responsable' && root.child('utilisateurs/' + auth.uid).child('ateliers/' + $at).val() === true))"
+          }
+        },
+        "clotures": {
+          "$at": {
+            ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification')) || (auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('campagnes/' + $c + '/meta/statut').val() === 'ouverte' && root.child('utilisateurs/' + auth.uid).child('role').val() === 'responsable' && root.child('utilisateurs/' + auth.uid).child('ateliers/' + $at).val() === true && newData.child('statut').val() === 'cloture')"
+          }
+        }
+      }
+    }
+  }
+}
