@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connexion — Inventaire des encours SOPAL</title>
+<link rel="icon" href="img/logo.png">
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/common.js"></script>
+</head>
+<body class="login">
+<div class="login-box">
+  <img src="img/logo.png" alt="Groupe SOPAL">
+
+  <!-- Connexion -->
+  <section id="v-login" class="hidden">
+    <h2 id="titre">Connexion Inventaire Des En Cours</h2>
+    <form id="f-login" autocomplete="on">
+      <input id="l-login" autocomplete="username" placeholder="Identifiant (prenom.nom)" required>
+      <input id="l-pwd" type="password" autocomplete="current-password" placeholder="Mot de passe" required>
+      <div id="login-msg"></div>
+      <button type="submit">Se connecter</button>
+    </form>
+  </section>
+
+  <!-- Changement de mot de passe -->
+  <section id="v-change" class="hidden">
+    <h2>Choisir votre mot de passe</h2>
+    <div id="change-msg"></div>
+    <form id="f-change">
+      <input id="c-old" type="password" autocomplete="current-password" placeholder="Mot de passe actuel ou provisoire" required>
+      <input id="c-new" type="password" autocomplete="new-password" minlength="8" placeholder="Nouveau mot de passe (8 caractères minimum)" required>
+      <input id="c-new2" type="password" autocomplete="new-password" minlength="8" placeholder="Confirmer le nouveau mot de passe" required>
+      <button type="submit">Enregistrer</button>
+      <p><a href="#" id="c-cancel" class="hidden">Annuler</a></p>
+    </form>
+  </section>
+
+  <!-- Initialisation (premier lancement) -->
+  <section id="v-init" class="hidden">
+    <h2>Initialisation du site</h2>
+    <p class="muted">Premier lancement : créez le compte administrateur. Les autres comptes s'importent ensuite depuis l'administration.</p>
+    <div id="init-msg"></div>
+    <form id="f-init">
+      <input id="i-nom" value="Administrateur" placeholder="Nom affiché" required>
+      <input id="i-login" value="admin" placeholder="Identifiant" required>
+      <input id="i-pwd" type="password" minlength="8" placeholder="Mot de passe (8 caractères minimum)" required>
+      <input id="i-pwd2" type="password" minlength="8" placeholder="Confirmer le mot de passe" required>
+      <button type="submit">Créer le compte administrateur</button>
+    </form>
+  </section>
+  <div class="small" id="mode"></div>
+</div>
+
+<script>
+(async function () {
+  const { $, esc, DEFAULT_ATELIERS, nowIso } = App;
+  const show = id => ["v-login", "v-change", "v-init"].forEach(v => $("#" + v).classList.toggle("hidden", v !== id));
+  const say = (el, txt, type = "err") => { $(el).innerHTML = txt ? `<div class="msg ${type}">${txt}</div>` : ""; };
+  $("#titre").textContent = "Connexion Inventaire Des En Cours " + new Date().getFullYear();
+  try { await Store.init(); } catch (e) { show("v-login"); say("#login-msg", "Connexion à la base impossible : " + esc(e.message)); return; }
+  $("#mode").textContent = (Store.mode === "demo" ? "Mode démonstration" : "Production") + " · v" + APP_CONFIG.VERSION + " · " + APP_CONFIG.FORMULAIRE;
+
+  function isolationMsg() {
+    say("#login-msg", `Le navigateur ne partage pas la session entre les pages du site (site ouvert depuis un dossier avec Firefox, navigation privée ou stockage bloqué).<br>Ouvrez le site depuis son adresse web, ou ouvrez index.html avec Chrome ou Edge.`);
+  }
+  if (location.protocol === "file:" && /firefox/i.test(navigator.userAgent))
+    $(".login-box").insertAdjacentHTML("afterbegin", `<div class="msg err">Firefox ne permet pas d'utiliser ce site ouvert depuis un dossier. Ouvrez index.html avec Chrome ou Edge, ou publiez le site (voir GUIDE.md).</div>`);
+
+  const initialise = await Store.get("config/initialise");
+  if (!initialise) show("v-init");
+  else {
+    const s = await Auth.ready();
+    const p = s ? await Store.get("utilisateurs/" + s.uid) : null;
+    if (s && p && App.param("changer")) {
+      show("v-change");
+      if (!p.mustChange) { $("#c-cancel").href = App.homeFor(p.role); $("#c-cancel").classList.remove("hidden"); }
+      else say("#change-msg", "Première connexion : choisissez votre mot de passe personnel.", "info");
+    }
+    else if (s && p && p.actif !== false && !p.mustChange && !App.param("retour")) { location.replace(App.homeFor(p.role)); return; }
+    else if (s && p && App.param("retour")) { show("v-login"); isolationMsg(); }
+    else {
+      show("v-login");
+      const m = App.param("msg");
+      if (m === "expire") say("#login-msg", "Session fermée après inactivité. Reconnectez-vous.", "info");
+      if (m === "inactif") say("#login-msg", "Compte désactivé ou non configuré. Contactez l'administrateur.");
+    }
+  }
+
+  $("#f-login").onsubmit = async ev => {
+    ev.preventDefault(); say("#login-msg", "");
+    try {
+      const s = await Auth.signIn($("#l-login").value, $("#l-pwd").value);
+      const p = await Store.get("utilisateurs/" + s.uid);
+      if (!p || p.actif === false) { await Auth.signOut(); say("#login-msg", "Compte désactivé ou non configuré. Contactez l'administrateur."); return; }
+      App.touch();
+      if (p.mustChange) { show("v-change"); $("#c-old").value = $("#l-pwd").value; say("#change-msg", "Première connexion : choisissez votre mot de passe personnel.", "info"); $("#c-new").focus(); return; }
+      location.href = App.homeFor(p.role);
+    } catch (e) { say("#login-msg", esc(e.message)); }
+  };
+
+  $("#f-change").onsubmit = async ev => {
+    ev.preventDefault(); say("#change-msg", "");
+    const n = $("#c-new").value;
+    if (n !== $("#c-new2").value) return say("#change-msg", "Les deux mots de passe ne sont pas identiques.");
+    if (n.length < 8) return say("#change-msg", "8 caractères minimum.");
+    if (n === $("#c-old").value) return say("#change-msg", "Le nouveau mot de passe doit être différent de l'actuel.");
+    try {
+      await Auth.changePassword($("#c-old").value, n);
+      const s = await Auth.ready();
+      await Store.set("utilisateurs/" + s.uid + "/mustChange", false);
+      const p = await Store.get("utilisateurs/" + s.uid);
+      App.touch(); location.href = App.homeFor(p.role);
+    } catch (e) { say("#change-msg", esc(e.message)); }
+  };
+
+  $("#f-init").onsubmit = async ev => {
+    ev.preventDefault(); say("#init-msg", "");
+    const login = $("#i-login").value.trim().toLowerCase(), pwd = $("#i-pwd").value;
+    if (pwd !== $("#i-pwd2").value) return say("#init-msg", "Les deux mots de passe ne sont pas identiques.");
+    if (!/^[a-z0-9._-]+$/.test(login)) return say("#init-msg", "Identifiant : lettres minuscules, chiffres, point, tiret.");
+    try {
+      if (await Store.get("config/initialise")) { location.reload(); return; }
+      const uid = await Auth.createAccount(login, pwd);
+      await Auth.signIn(login, pwd);
+      await Store.set("utilisateurs/" + uid, { login, nom: $("#i-nom").value.trim(), role: "admin", ateliers: {}, actif: true, mustChange: false, creeLe: nowIso() });
+      const at = {}; DEFAULT_ATELIERS.forEach(a => at[K(a.code)] = a);
+      await Store.set("ateliers", at);
+      await Store.set("config/initialise", true);
+      App.touch();
+      location.href = "admin.html?tab=utilisateurs&init=1";
+    } catch (e) { say("#init-msg", esc(e.message)); }
+  };
+})();
+</script>
+</body>
+</html>
