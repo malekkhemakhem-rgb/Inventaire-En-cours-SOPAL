@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi — Inventaire des encours SOPAL</title>
+<link rel="icon" href="img/logo.png">
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/common.js"></script>
+<script src="js/ref.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/charts.js"></script>
+</head>
+<body>
+<div class="suivi">
+  <h2>Suivi Inventaire des en cours SOPAL</h2>
+  <div id="msg"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="box" style="margin-top:12px"><div style="text-align:center;font-weight:bold;margin-bottom:4px">Nombre de lignes saisies par atelier</div><div id="chart-lignes"></div></div>
+
+  <h3>Suivi OF prévus vs saisis</h3>
+  <div class="box">
+    <div style="text-align:center;font-size:13px;margin-bottom:4px" class="muted">OF distincts attendus par atelier : comptés, justifiés (OF soldé, sans encours…) et manquants. En bout de barre : taux d'avancement.</div>
+    <div id="chart-of"></div>
+    <details style="margin-top:10px"><summary style="cursor:pointer">Tableau d'avancement par atelier</summary>
+      <div class="tbl-wrap" style="margin-top:8px"><table class="t"><thead><tr><th>Atelier</th><th>Statut</th><th class="n">OF prévus</th><th class="n">Comptés</th><th class="n">Justifiés</th><th class="n">Manquants</th><th class="n">Avancement</th><th class="n">Lignes</th><th class="n">Responsables d'inventaire</th></tr></thead><tbody id="tb-av"></tbody></table></div>
+    </details>
+  </div>
+
+  <h3>Suivi des OF Manquants</h3>
+  <div class="box">
+    <div class="tools"><span class="left muted">OF attendus ni comptés ni justifiés, par atelier.</span><button class="b" id="dl-manquants">📥 Télécharger Excel</button></div>
+    <div id="chart-manquants"></div>
+  </div>
+
+  <h3>Composants sans OF par Atelier</h3>
+  <div class="box">
+    <div class="tools"><span class="left muted">Nombre de lignes saisies sans OF de destination.</span><button class="b" id="download-sans-of">📥 Télécharger Excel</button></div>
+    <div id="chart-sans"></div>
+  </div>
+
+  <h3>Fichiers finaux par atelier</h3>
+  <div id="atelier-container">
+    <div class="tbl-wrap"><table class="t"><thead><tr><th>Atelier</th><th class="n">Lignes</th><th>Télécharger</th></tr></thead><tbody id="excelAtelierBody"></tbody></table></div>
+    <div style="text-align:center;margin-top:10px"><button class="b primary" id="dl-tout" style="height:40px">Télécharger tout</button></div>
+  </div>
+
+  <h2>Comparaison Physique / Informatique</h2>
+  <div class="box">
+    <div class="muted" style="margin-bottom:8px" id="cmp-info">Comparaison automatique des saisies avec le stock encours X3, par article et OF, écarts en quantité.</div>
+    <div class="tools">
+      <span class="left">
+        <select id="cmp-at"><option value="">Tous les ateliers</option></select>
+        <label><input type="checkbox" id="cmp-clos"> Ateliers clôturés seulement</label>
+        Tolérance <input type="number" id="cmp-tol" value="0" min="0" step="0.5" style="width:70px"> %
+        <input id="cmp-q" placeholder="Article ou OF" style="width:150px">
+      </span>
+      <button class="b primary" id="cmp-xlsx">Comparer et générer Excel</button>
+    </div>
+    <div class="tools" style="justify-content:flex-start">
+      <button class="b" data-f="rouge">Afficher seulement les lignes inexistantes</button>
+      <button class="b" data-f="blanc">Afficher seulement les lignes existantes</button>
+      <button class="b" data-f="ecart">Afficher seulement les écarts</button>
+      <button class="b" data-f="">Réinitialiser filtre</button>
+      <span class="muted" id="cmp-count"></span>
+    </div>
+    <div class="kpis" id="cmp-kpis"></div>
+    <div class="tbl-wrap" style="max-height:560px;margin-top:8px"><table class="t" id="resultCompareTable"><thead><tr><th>Article</th><th>Désignation</th><th>Atelier</th><th>OF</th><th>Dernier suivi</th><th class="n">Stock X3</th><th class="n">Compté</th><th class="n">Écart</th><th>Existant ?</th></tr></thead><tbody id="resultCompareBody"></tbody></table></div>
+  </div>
+
+  <h2>Suivi Détails de saisie</h2>
+  <div class="box">
+    <div class="tools"><span class="left"><select id="det-at"><option value="">Tous les ateliers</option></select></span></div>
+    <div class="tbl-wrap" style="max-height:520px"><table class="t" id="table-fiches"><thead><tr><th>Code Atelier</th><th>Atelier</th><th>Responsable</th><th>Poste</th><th>Page</th><th>Date</th><th class="n">Lignes</th><th class="n">Alertes</th><th>Actions</th></tr></thead><tbody id="table-fiches-body"></tbody></table></div>
+  </div>
+
+  <h3>Alertes de saisie</h3>
+  <div class="box">
+    <div class="tools"><span class="left">
+      <select id="a-type"><option value="">Toutes les alertes</option><option value="Dépassement">Dépassement de quantité</option><option value="manque saisie MAG">Manque saisie MAG</option><option value="attendu à l'atelier">OF d'un autre atelier</option><option value="sans opération restante">OF sans opération restante</option><option value="Déjà compté">Doublon possible</option><option value="Unité de stock">Unité différente</option><option value="OF soldé">OF soldé</option><option value="OF clos">OF clos</option></select>
+      <span class="muted" id="a-count"></span></span></div>
+    <div class="tbl-wrap" style="max-height:420px"><table class="t"><thead><tr><th>Atelier</th><th>Poste</th><th>Code</th><th>Désignation</th><th>OF</th><th class="n">Qté</th><th>Remarque</th><th>Saisie par</th><th></th></tr></thead><tbody id="ta"></tbody></table></div>
+  </div>
+</div>
+<script src="js/suivi.js"></script>
+</body>
+</html>
