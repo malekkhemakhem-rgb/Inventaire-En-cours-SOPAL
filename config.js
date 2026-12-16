@@ -6,7 +6,7 @@
                      Voir GUIDE.md avant de basculer.
    ===================================================================== */
 window.APP_CONFIG = {
-  VERSION: "2.9.4",
+  VERSION: "2.9.5",
   MODE: "firebase",
 
   // Projet Firebase (repris de la v1). Activer "Authentication > E-mail/Mot de passe"
@@ -39,6 +39,9 @@ window.APP_CONFIG = {
   //  - situations de REMARQUES_SITUATION_OF : OF acceptés en saisie manuelle, ligne enregistrée avec la remarque
   //  - toute autre situation (En attente, Edité…) et OF absent de YListOFFerm : remarque « OF inexistant »,
   //    la ligne est supprimée automatiquement
+  // Mail d'accès envoyé aux utilisateurs (Administration > Utilisateurs > ✉) : adresse du site à mettre dans le mail.
+  // Vide = adresse de la page ouverte par l'administrateur (ex. https://compte.github.io/inventaire-encours-sopal/).
+  SITE_URL: "",
   SITUATIONS_OF: ["En cours"],
   // Encours de charge (YENC-CHARG) : pas entre deux opérations d'un OF (5, 10, 15…) ; un numéro absent = opération soldée
   PAS_OPERATIONS: 5,

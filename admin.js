@@ -82,6 +82,7 @@
       <div style="display:grid;gap:10px">
       ${u.login ? "" : `<label class="f">Identifiant (prenom.nom)<input name="login" required pattern="[a-z0-9._\\-]+"></label>`}
       <label class="f">Nom affiché<input name="nom" required value="${esc(u.nom || "")}"></label>
+      <label class="f">Adresse e-mail (pour le mail d'accès)<input name="email" type="email" value="${esc(u.email || "")}" placeholder="prenom.nom@sopal.com"></label>
       <label class="f">Rôle<select name="role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <div class="f">Ateliers<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-height:200px;overflow:auto;color:var(--ink)">${ctx.ateliers.map(a => `<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" name="at" value="${esc(a.code)}" ${at.has(a.code) ? "checked" : ""} style="min-height:0">${esc(a.code)}</label>`).join("")}</div></div>
       ${withPwd ? `<label class="f">Mot de passe<input name="pwd" required minlength="8" value="${genPwd()}"></label>` : ""}
@@ -90,9 +91,10 @@
   }
   const formAteliers = () => { const o = {}; $$("input[name=at]:checked", dlgForm).forEach(i => o[K(i.value)] = true); return o; };
 
-  async function createUser(login, nom, role, ateliersObj, pwd) {
+  async function createUser(login, nom, role, ateliersObj, pwd, email) {
     const uid = await Auth.createAccount(login, pwd);
     const p = { login, nom, role, ateliers: ateliersObj, actif: true, mustChange: false, creeLe: nowIso(), creePar: ctx.user.nom };
+    if (email) p.email = email;
     await Store.set("utilisateurs/" + uid, p);
     await Store.set("motsDePasse/" + uid, { login, mdp: pwd, modifieLe: nowIso(), par: ctx.user.nom });
     await journal(ctx, "utilisateur", login, "création", undefined, p);
@@ -108,10 +110,35 @@
       users = await Store.get("utilisateurs") || {};
       try { mdp = await Store.get("motsDePasse") || {}; } catch (e) { mdp = {}; }
       const list = Object.entries(users).sort((a, b) => (a[1].role + a[1].nom).localeCompare(b[1].role + b[1].nom));
-      $("#u-list").innerHTML = list.map(([uid, u]) => `<tr><td>${esc(u.login)}</td><td>${esc(u.nom)}</td><td>${esc(ROLES[u.role] || u.role)}</td><td>${esc(Object.keys(u.ateliers || {}).map(unK).join(", "))}</td>
+      $("#u-list").innerHTML = list.map(([uid, u]) => `<tr><td>${esc(u.login)}</td><td>${esc(u.nom)}${u.email ? `<br><small class="muted">${esc(u.email)}</small>` : ""}${u.mailEnvoyeLe ? `<br><small class="chip ok" title="Mail d'accès ouvert dans la messagerie">✉ ${esc(fmtDate(u.mailEnvoyeLe))}</small>` : ""}</td><td>${esc(ROLES[u.role] || u.role)}</td><td>${esc(Object.keys(u.ateliers || {}).map(unK).join(", "))}</td>
         <td>${u.actif === false ? '<span class="chip err">Désactivé</span>' : '<span class="chip ok">Actif</span>'}</td>
         <td style="white-space:nowrap">${mdp[uid] ? `<code class="pw">${showAll || shown.has(uid) ? esc(mdp[uid].mdp) : "••••••••"}</code> <button class="lnk" data-a="voir" data-id="${uid}" title="Afficher / masquer">${showAll || shown.has(uid) ? "masquer" : "voir"}</button>` : '<span class="muted" title="Compte créé avant le coffre des mots de passe : utilisez « Nouveau mot de passe »">inconnu</span>'}</td>
-        <td class="row" style="gap:6px"><button class="btn small" data-a="edit" data-id="${uid}">Modifier</button><button class="btn small" data-a="pwd" data-id="${uid}">${uid === ctx.user.uid ? "Changer mon mot de passe" : "Nouveau mot de passe"}</button></td></tr>`).join("");
+        <td class="row" style="gap:6px"><button class="btn small" data-a="mail" data-id="${uid}" ${mdp[uid] ? "" : 'disabled title="Mot de passe inconnu : utilisez d\'abord « Nouveau mot de passe »"'}>✉ Mail</button><button class="btn small" data-a="edit" data-id="${uid}">Modifier</button><button class="btn small" data-a="pwd" data-id="${uid}">${uid === ctx.user.uid ? "Changer mon mot de passe" : "Nouveau mot de passe"}</button></td></tr>`).join("");
+    };
+    // Mail d'accès : ouvre un message prêt dans Outlook (messagerie par défaut du poste) avec le lien, l'identifiant et le mot de passe
+    const siteUrl = () => APP_CONFIG.SITE_URL || location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+    const mailLink = (uid, u) => {
+      const ats = Object.keys(u.ateliers || {}).map(k => ctx.atelierLabel(unK(k))).join(", ");
+      const corps = [`Bonjour ${u.nom},`, "", `Voici votre accès au site Inventaire des encours SOPAL ${new Date().getFullYear()} :`, "",
+        `Lien du site : ${siteUrl()}`, `Identifiant : ${u.login}`, `Mot de passe : ${mdp[uid].mdp}`, ats ? `Atelier : ${ats}` : "", "",
+        "Ce mot de passe est personnel : ne le communiquez pas.", "", "Cordialement,", ctx.user.nom].filter((x, i, a) => !(x === "" && a[i - 1] === "")).join("\r\n");
+      return `mailto:${encodeURIComponent(u.email || "")}?subject=${encodeURIComponent("Accès au site Inventaire des encours SOPAL " + new Date().getFullYear())}&body=${encodeURIComponent(corps)}`;
+    };
+    async function ouvrirMail(uid) {
+      const u = users[uid]; if (!mdp[uid]) { toast("Mot de passe inconnu pour " + u.login + " : utilisez « Nouveau mot de passe ».", "warn"); return; }
+      const a = document.createElement("a"); a.href = mailLink(uid, u); a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove();
+      await Store.set(`utilisateurs/${uid}/mailEnvoyeLe`, nowIso()); users[uid].mailEnvoyeLe = nowIso();
+      await journal(ctx, "utilisateur", u.login, "mail d'accès préparé" + (u.email ? " pour " + u.email : ""));
+    }
+    $("#u-mails").onclick = () => {
+      const sup = Object.entries(users).filter(([, u]) => u.role === "responsable" && u.actif !== false).sort((a, b) => a[1].nom.localeCompare(b[1].nom));
+      const dl = dialog(`<h3 style="margin-top:0">Mails d'accès aux superviseurs (${sup.length})</h3>
+        <p class="muted" style="margin:0 0 8px">Chaque bouton ouvre un mail prêt dans Outlook (lien du site, identifiant, mot de passe) : vérifiez-le puis cliquez sur Envoyer dans Outlook. Lien mis dans les mails : <b>${esc(siteUrl())}</b></p>
+        <div class="tbl-wrap" style="max-height:380px"><table class="t"><thead><tr><th class="l">Superviseur</th><th class="l">E-mail</th><th class="l">Atelier</th><th></th></tr></thead><tbody>
+        ${sup.map(([uid, u]) => `<tr><td class="l">${esc(u.nom)}</td><td class="l">${u.email ? esc(u.email) : '<span class="chip warn">à saisir dans Outlook</span>'}</td><td class="l">${esc(Object.keys(u.ateliers || {}).map(k => ctx.atelierLabel(unK(k))).join(", "))}</td>
+          <td>${mdp[uid] ? `<button type="button" class="btn small" data-mail="${uid}">✉ Ouvrir le mail</button>${u.mailEnvoyeLe ? ` <small class="muted" data-fait="${uid}">déjà ouvert le ${esc(fmtDate(u.mailEnvoyeLe))}</small>` : `<small class="muted" data-fait="${uid}"></small>`}` : '<span class="chip err">mot de passe inconnu</span>'}</td></tr>`).join("")}</tbody></table></div>`, async () => { render(); });
+      const ok = dlgForm.querySelector("button[value=ok]"); ok.textContent = "Fermer"; dlgForm.querySelector("button[value=cancel]").classList.add("hidden");
+      dlgForm.querySelectorAll("button[data-mail]").forEach(b => b.onclick = async () => { await ouvrirMail(b.dataset.mail); const f = dlgForm.querySelector(`[data-fait="${b.dataset.mail}"]`); if (f) f.textContent = "✔ ouvert"; b.classList.add("primary"); });
     };
     $("#u-showpw").onclick = () => {
       showAll = !showAll; $("#u-showpw").textContent = showAll ? "🙈 Masquer les mots de passe" : "👁 Afficher les mots de passe";
@@ -128,6 +155,7 @@
     $("#u-list").onclick = ev => {
       const b = ev.target.closest("button[data-a]"); if (!b) return;
       const uid = b.dataset.id, u = users[uid];
+      if (b.dataset.a === "mail") { ouvrirMail(uid).then(render); return; }
       if (b.dataset.a === "voir") {
         if (shown.has(uid) || showAll) { shown.delete(uid); if (showAll) { showAll = false; $("#u-showpw").textContent = "👁 Afficher les mots de passe"; } }
         else { shown.add(uid); journal(ctx, "utilisateur", u.login, "affichage du mot de passe"); }
@@ -150,7 +178,7 @@
       }
       if (b.dataset.a === "edit") dialog(userForm(u), async () => {
         const f = new FormData(dlgForm);
-        const n = Object.assign({}, u, { nom: f.get("nom").trim(), role: f.get("role"), ateliers: formAteliers(), actif: f.get("actif") === "on", mustChange: false });
+        const n = Object.assign({}, u, { nom: f.get("nom").trim(), email: String(f.get("email") || "").trim(), role: f.get("role"), ateliers: formAteliers(), actif: f.get("actif") === "on", mustChange: false });
         if (uid === ctx.user.uid && (n.role !== "admin" || !n.actif)) throw new Error("Vous ne pouvez pas retirer vos propres droits d'administrateur.");
         await Store.set("utilisateurs/" + uid, n); await journal(ctx, "utilisateur", u.login, "modification", u, n); toast("Compte mis à jour.", "ok"); render();
       });
@@ -188,12 +216,12 @@
     $("#u-add").onclick = () => dialog(userForm({}, true), async () => {
       const f = new FormData(dlgForm), login = f.get("login").trim().toLowerCase();
       if (Object.values(users).some(u => u.login === login)) throw new Error("Cet identifiant existe déjà.");
-      await createUser(login, f.get("nom").trim(), f.get("role"), formAteliers(), f.get("pwd"));
+      await createUser(login, f.get("nom").trim(), f.get("role"), formAteliers(), f.get("pwd"), String(f.get("email") || "").trim());
       toast(`Compte ${login} créé. Mot de passe : ${f.get("pwd")}`, "ok", 15000); render();
     });
 
     // import CSV / Excel : comptes + ateliers (désignation, N° de centres de charge YListOFFerm)
-    let pending = [], groups = [], dupes = [];
+    let pending = [], groups = [], dupes = [], absents = [];
     const fold = x => String(x ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     $("#u-file").onchange = async ev => {
       const file = ev.target.files[0]; if (!file) return;
@@ -201,7 +229,7 @@
         const { headers, rows } = await XL.read(file);
         const H = headers.map(fold);
         const col = (...n) => H.findIndex(x => n.some(y => x.includes(y)));
-        const ci = { login: col("identifiant", "login"), nom: H.findIndex(x => x === "nom" || x.startsWith("nom ")), role: col("role"), des: col("designation"), at: H.findIndex(x => x.includes("atelier") && !x.includes("designation")), pwd: col("mot", "pass", "pwd") };
+        const ci = { login: col("identifiant", "login"), nom: H.findIndex(x => x === "nom" || x.startsWith("nom ")), role: col("role"), des: col("designation"), at: H.findIndex(x => x.includes("atelier") && !x.includes("designation")), pwd: col("mot", "pass", "pwd"), mail: col("mail", "courriel") };
         if (ci.nom < 0) ci.nom = col("nom");
         if (ci.login < 0 || ci.pwd < 0) throw new Error("Colonnes « identifiant » et « mot_de_passe_provisoire » introuvables.");
         const existing = new Map(Object.entries(users).map(([uid, u]) => [u.login, { uid, u }]));
@@ -219,22 +247,38 @@
           let ats;
           if (ci.des >= 0) { const g = gmap.get(fold(r[ci.des])); ats = g && role !== "admin" && role !== "planification" ? [g.code] : []; }
           else ats = String(r[ci.at] ?? "").split(/[|,;]/).map(x => x.trim()).filter(Boolean);
-          const ex = existing.get(login), pwd = String(r[ci.pwd] || "");
+          const ex = existing.get(login), pwd = String(r[ci.pwd] ?? "").trim(), email = ci.mail >= 0 ? String(r[ci.mail] ?? "").trim() : "";
           let st = "nouveau";
           if (!login) st = "identifiant vide"; else if (!role) st = "rôle inconnu";
           else if (ex) st = "maj"; else if (pwd.length < 8) st = "mot de passe < 8 caractères";
-          return { login, nom: String(r[ci.nom] || login).trim(), role, ats, pwd, st, ex };
+          const p = { login, nom: String(r[ci.nom] || login).trim(), role, ats, pwd, email, st, ex, chg: [] };
+          if (st === "maj") {
+            const u = ex.u, cur = Object.keys(u.ateliers || {}).map(unK).sort().join(",");
+            if (u.nom !== p.nom) p.chg.push("nom");
+            if (ex.uid !== ctx.user.uid && u.role !== role) p.chg.push("rôle");
+            if (cur !== [...ats].sort().join(",")) p.chg.push("atelier");
+            if (email && email !== (u.email || "")) p.chg.push("e-mail");
+            if (u.actif === false) p.chg.push("réactivé");
+            if (pwd && (!mdp[ex.uid] || mdp[ex.uid].mdp !== pwd)) p.chg.push(pwd.length < 8 ? "mot de passe < 8 caractères (ignoré)" : "mot de passe");
+          }
+          return p;
         }).filter(p => p.login);
-        const nNew = pending.filter(p => p.st === "nouveau").length, nMaj = pending.filter(p => p.st === "maj").length;
+        // comptes actifs absents du nouveau fichier
+        const dansFichier = new Set(pending.map(p => p.login));
+        absents = Object.entries(users).filter(([uid, u]) => !dansFichier.has(u.login) && u.actif !== false && uid !== ctx.user.uid);
+        const nNew = pending.filter(p => p.st === "nouveau").length, nMaj = pending.filter(p => p.st === "maj" && p.chg.length).length;
         const resp = code => pending.filter(p => p.ats.includes(code)).map(p => p.nom).join(", ");
         $("#u-preview").innerHTML = (groups.length ? `<h3 style="margin-top:14px">Ateliers du fichier (${groups.length})</h3>
           <div class="msg info">La liste des ateliers sera remplacée par ces ${groups.length} ateliers. Les ateliers absents du fichier sont supprimés, ou désactivés s'ils ont déjà des saisies.</div>
           ${dupes.length ? `<div class="msg err">Centres de charge en double : ${esc(dupes.join(" ; "))}. Corrigez le fichier avant l'import.</div>` : ""}
           <div class="tbl-wrap" style="max-height:300px"><table class="t"><thead><tr><th class="l">Désignation</th><th>Code</th><th class="l">N° centres de charge</th><th class="l">Superviseur</th></tr></thead><tbody>
           ${groups.map(g => `<tr><td class="l"><b>${esc(g.libelle)}</b></td><td>${esc(g.code)}</td><td class="l">${esc(g.centres.join(", "))}</td><td class="l">${esc(resp(g.code)) || '<span class="chip warn">aucun</span>'}</td></tr>`).join("")}</tbody></table></div>` : "")
-          + `<h3 style="margin-top:14px">Comptes (${pending.length})</h3><div class="tbl-wrap" style="max-height:340px"><table class="t"><thead><tr><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Atelier</th><th>Statut</th></tr></thead><tbody>${pending.map(p => `<tr><td>${esc(p.login)}</td><td>${esc(p.nom)}</td><td>${esc(ROLES[p.role] || "?")}</td><td>${esc(p.ats.map(c => (groups.find(g => g.code === c) || {}).libelle || c).join(", "))}</td><td>${p.st === "nouveau" ? '<span class="chip ok">à créer</span>' : p.st === "maj" ? '<span class="chip info">existe : mis à jour</span>' : `<span class="chip err">${esc(p.st)}</span>`}</td></tr>`).join("")}</tbody></table></div>`;
-        $("#u-go").textContent = `Importer : ${groups.length ? groups.length + " ateliers, " : ""}${nNew} compte(s) à créer, ${nMaj} à mettre à jour`;
-        $("#u-go").classList.toggle("hidden", !(nNew || nMaj || groups.length) || dupes.length > 0);
+          + `<h3 style="margin-top:14px">Comptes (${pending.length})</h3><div class="tbl-wrap" style="max-height:340px"><table class="t"><thead><tr><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Atelier</th><th>Statut</th></tr></thead><tbody>${pending.map(p => `<tr><td>${esc(p.login)}</td><td>${esc(p.nom)}</td><td>${esc(ROLES[p.role] || "?")}</td><td>${esc(p.ats.map(c => (groups.find(g => g.code === c) || {}).libelle || c).join(", "))}</td><td>${p.st === "nouveau" ? '<span class="chip ok">à créer</span>' : p.st === "maj" ? (p.chg.length ? `<span class="chip info">mis à jour : ${esc(p.chg.join(", "))}</span>` : '<span class="muted">inchangé</span>') : `<span class="chip err">${esc(p.st)}</span>`}</td></tr>`).join("")}</tbody></table></div>`
+          + (absents.length ? `<h3 style="margin-top:14px">Comptes absents du fichier (${absents.length})</h3>
+            <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="u-off" checked style="min-height:0"> Les désactiver (ils ne pourront plus se connecter ; leurs saisies sont gardées)</label>
+            <div class="muted">${absents.map(([, u]) => esc(u.nom) + " (" + esc(u.login) + ")").join(" · ")}</div>` : "");
+        $("#u-go").textContent = `Importer : ${groups.length ? groups.length + " ateliers, " : ""}${nNew} compte(s) à créer, ${nMaj} à mettre à jour${absents.length ? ", " + absents.length + " absent(s)" : ""}`;
+        $("#u-go").classList.toggle("hidden", !(nNew || nMaj || groups.length || absents.length) || dupes.length > 0);
       } catch (e) { toast(e.message, "err", 8000); }
     };
     // site X3 d'un groupe : le plus fréquent parmi ses centres dans YListOFFerm (si importé)
@@ -269,15 +313,28 @@
         $("#u-prog").textContent = `Comptes ${++n} / ${todo.length}…`;
         const at = {}; p.ats.forEach(a => at[K(a)] = true);
         try {
-          if (p.st === "nouveau") { await createUser(p.login, p.nom, p.role, at, p.pwd); nNew++; }
-          else {
+          if (p.st === "nouveau") { await createUser(p.login, p.nom, p.role, at, p.pwd, p.email); nNew++; }
+          else if (p.chg.length) {
             const { uid, u } = p.ex, role = uid === ctx.user.uid ? u.role : p.role;
-            const nu = Object.assign({}, u, { nom: p.nom, role, ateliers: at });
-            if (JSON.stringify([u.nom, u.role, u.ateliers || {}]) !== JSON.stringify([nu.nom, nu.role, at])) { await Store.set("utilisateurs/" + uid, nu); await journal(ctx, "utilisateur", p.login, "mise à jour (import)", u, nu); nMaj++; }
+            // mot de passe du fichier : il remplace l'ancien
+            if (p.chg.includes("mot de passe")) {
+              if (mdp[uid]) await Auth.setPasswordFor(p.login, mdp[uid].mdp, p.pwd);
+              else if (Auth.canResetOthers) await Auth.resetPassword(p.login, p.pwd);
+              else throw new Error("mot de passe non changé (mot de passe actuel inconnu : utilisez « Nouveau mot de passe »)");
+              await Store.set("motsDePasse/" + uid, { login: p.login, mdp: p.pwd, modifieLe: nowIso(), par: ctx.user.nom });
+              mdp[uid] = { mdp: p.pwd };
+            }
+            const nu = Object.assign({}, u, { nom: p.nom, role, ateliers: at, actif: true, mustChange: false });
+            if (p.email) nu.email = p.email;
+            await Store.set("utilisateurs/" + uid, nu); await journal(ctx, "utilisateur", p.login, "mise à jour (import) : " + p.chg.join(", "), u, nu); nMaj++;
           }
         } catch (e) { errs.push(p.login + " : " + e.message); }
       }
-      const msg = `${res ? res.n + " ateliers importés" + (res.off ? ` (${res.off} ancien(s) désactivé(s))` : "") + ", " : ""}${nNew} compte(s) créé(s), ${nMaj} mis à jour.` + (errs.length ? ` Erreurs : ${errs.join(" ; ")}` : "");
+      let nOff = 0;
+      if (absents.length && $("#u-off") && $("#u-off").checked) for (const [uid, u] of absents) {
+        try { await Store.set(`utilisateurs/${uid}/actif`, false); await journal(ctx, "utilisateur", u.login, "désactivé (absent du fichier importé)"); nOff++; } catch (e) { errs.push(u.login + " : " + e.message); }
+      }
+      const msg = `${res ? res.n + " ateliers importés" + (res.off ? ` (${res.off} ancien(s) désactivé(s))` : "") + ", " : ""}${nNew} compte(s) créé(s), ${nMaj} mis à jour${nOff ? ", " + nOff + " désactivé(s)" : ""}.` + (errs.length ? ` Erreurs : ${errs.join(" ; ")}` : "");
       location.href = "admin.html?tab=utilisateurs&imp=" + encodeURIComponent(msg);
     };
     render();
