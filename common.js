@@ -60,7 +60,6 @@
     touch();
     const p = await Store.get("utilisateurs/" + s.uid);
     if (!p || p.actif === false) { await Auth.signOut(); location.replace("index.html?msg=inactif"); return halt(); }
-    if (p.mustChange) { location.replace("index.html?changer=1"); return halt(); }
     const user = { uid: s.uid, login: p.login, nom: p.nom, role: p.role, ateliers: Object.keys(p.ateliers || {}).map(unK) };
     if (opts.roles && !opts.roles.includes(user.role)) { document.body.innerHTML = `<div class="fatal"><h1>Accès refusé</h1><p>Cette page est réservée aux rôles : ${opts.roles.map(r => ROLES[r]).join(", ")}.</p><p><a href="index.html">Retour</a></p></div>`; return halt(); }
     const atRaw = await Store.get("ateliers") || {};
@@ -96,7 +95,7 @@
     const el = h(`<div class="userbar no-print"><span class="camp">${camp}</span>
       ${links.map(([k, href, t]) => `<a href="${href}" class="${k === page ? "active" : ""}">${t}</a>`).join("")}
       <span>${esc(u.nom)} <span class="muted">(${esc(ROLES[u.role] || u.role)})</span></span>
-      <a href="index.html?changer=1">Mot de passe</a><button class="lnk" id="logout">Déconnexion</button></div>`);
+      ${u.role === "admin" ? '<a href="index.html?changer=1">Mot de passe</a>' : ""}<button class="lnk" id="logout">Déconnexion</button></div>`);
     document.body.prepend(el);
     if (Store.mode === "demo") document.body.prepend(h(`<div class="demo-banner no-print">Mode démonstration : les données restent dans ce navigateur. Voir GUIDE.md pour passer en production (Firebase).</div>`));
     $("#logout").onclick = async () => { await Auth.signOut(); location.href = "index.html"; };

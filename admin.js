@@ -84,18 +84,17 @@
       <label class="f">Nom affiché<input name="nom" required value="${esc(u.nom || "")}"></label>
       <label class="f">Rôle<select name="role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <div class="f">Ateliers<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-height:200px;overflow:auto;color:var(--ink)">${ctx.ateliers.map(a => `<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" name="at" value="${esc(a.code)}" ${at.has(a.code) ? "checked" : ""} style="min-height:0">${esc(a.code)}</label>`).join("")}</div></div>
-      ${withPwd ? `<label class="f">Mot de passe provisoire<input name="pwd" required minlength="8" value="${genPwd()}"></label>` : ""}
+      ${withPwd ? `<label class="f">Mot de passe<input name="pwd" required minlength="8" value="${genPwd()}"></label>` : ""}
       ${u.login ? `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="actif" ${u.actif !== false ? "checked" : ""} style="min-height:0"> Compte actif</label>` : ""}
-      ${u.login ? `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="must" ${u.mustChange ? "checked" : ""} style="min-height:0"> Mot de passe provisoire : changement obligatoire à la prochaine connexion</label>` : ""}
       </div>`;
   }
   const formAteliers = () => { const o = {}; $$("input[name=at]:checked", dlgForm).forEach(i => o[K(i.value)] = true); return o; };
 
   async function createUser(login, nom, role, ateliersObj, pwd) {
     const uid = await Auth.createAccount(login, pwd);
-    const p = { login, nom, role, ateliers: ateliersObj, actif: true, mustChange: true, creeLe: nowIso(), creePar: ctx.user.nom };
+    const p = { login, nom, role, ateliers: ateliersObj, actif: true, mustChange: false, creeLe: nowIso(), creePar: ctx.user.nom };
     await Store.set("utilisateurs/" + uid, p);
-    await Store.set("motsDePasse/" + uid, { login, mdp: pwd, provisoire: true, modifieLe: nowIso(), par: ctx.user.nom });
+    await Store.set("motsDePasse/" + uid, { login, mdp: pwd, modifieLe: nowIso(), par: ctx.user.nom });
     await journal(ctx, "utilisateur", login, "création", undefined, p);
     return uid;
   }
@@ -110,7 +109,7 @@
       try { mdp = await Store.get("motsDePasse") || {}; } catch (e) { mdp = {}; }
       const list = Object.entries(users).sort((a, b) => (a[1].role + a[1].nom).localeCompare(b[1].role + b[1].nom));
       $("#u-list").innerHTML = list.map(([uid, u]) => `<tr><td>${esc(u.login)}</td><td>${esc(u.nom)}</td><td>${esc(ROLES[u.role] || u.role)}</td><td>${esc(Object.keys(u.ateliers || {}).map(unK).join(", "))}</td>
-        <td>${u.actif === false ? '<span class="chip err">Désactivé</span>' : u.mustChange ? '<span class="chip warn">Mot de passe provisoire</span>' : '<span class="chip ok">Actif</span>'}</td>
+        <td>${u.actif === false ? '<span class="chip err">Désactivé</span>' : '<span class="chip ok">Actif</span>'}</td>
         <td style="white-space:nowrap">${mdp[uid] ? `<code class="pw">${showAll || shown.has(uid) ? esc(mdp[uid].mdp) : "••••••••"}</code> <button class="lnk" data-a="voir" data-id="${uid}" title="Afficher / masquer">${showAll || shown.has(uid) ? "masquer" : "voir"}</button>` : '<span class="muted" title="Compte créé avant le coffre des mots de passe : utilisez « Nouveau mot de passe »">inconnu</span>'}</td>
         <td class="row" style="gap:6px"><button class="btn small" data-a="edit" data-id="${uid}">Modifier</button><button class="btn small" data-a="pwd" data-id="${uid}">${uid === ctx.user.uid ? "Changer mon mot de passe" : "Nouveau mot de passe"}</button></td></tr>`).join("");
     };
@@ -120,9 +119,9 @@
       render();
     };
     $("#u-xlsx").onclick = async () => {
-      const rows = [["identifiant", "nom", "role", "ateliers", "etat", "mot_de_passe", "provisoire", "modifie_le"]];
+      const rows = [["identifiant", "nom", "role", "ateliers", "etat", "mot_de_passe", "modifie_le"]];
       for (const [uid, u] of Object.entries(users).sort((a, b) => (a[1].role + a[1].nom).localeCompare(b[1].role + b[1].nom)))
-        rows.push([u.login, u.nom, u.role, Object.keys(u.ateliers || {}).map(unK).join(", "), u.actif === false ? "désactivé" : "actif", mdp[uid] ? mdp[uid].mdp : "", mdp[uid] ? (mdp[uid].provisoire ? "oui" : "non") : "", mdp[uid] ? fmtDate(mdp[uid].modifieLe) : ""]);
+        rows.push([u.login, u.nom, u.role, Object.keys(u.ateliers || {}).map(unK).join(", "), u.actif === false ? "désactivé" : "actif", mdp[uid] ? mdp[uid].mdp : "", mdp[uid] ? fmtDate(mdp[uid].modifieLe) : ""]);
       await journal(ctx, "utilisateur", "tous", "export des comptes et mots de passe");
       await XL.download(`Comptes_inventaire_${App.stamp()}.xlsx`, [{ name: "Comptes", rows }]);
     };
@@ -139,11 +138,11 @@
         // mot de passe actuel connu : changement direct, sans passer par la console Firebase
         dialog(`<h3 style="margin-top:0">Nouveau mot de passe — ${esc(u.nom)}</h3>
           <label class="f">Nouveau mot de passe<input name="pwd" required minlength="8" value="${genPwd()}"></label>
-          <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" name="prov" checked style="min-height:0"> Provisoire : la personne devra le changer à sa prochaine connexion</label>`, async () => {
-          const f = new FormData(dlgForm), np = f.get("pwd"), prov = f.get("prov") === "on";
+          <p class="muted" style="margin:8px 0 0">C'est ce mot de passe que la personne utilisera : elle ne peut pas le changer elle-même.</p>`, async () => {
+          const f = new FormData(dlgForm), np = f.get("pwd");
           await Auth.setPasswordFor(u.login, mdp[uid].mdp, np);
-          await Store.set("motsDePasse/" + uid, { login: u.login, mdp: np, provisoire: prov, modifieLe: nowIso(), par: ctx.user.nom });
-          await Store.set(`utilisateurs/${uid}/mustChange`, prov);
+          await Store.set("motsDePasse/" + uid, { login: u.login, mdp: np, modifieLe: nowIso(), par: ctx.user.nom });
+          if (u.mustChange) await Store.set(`utilisateurs/${uid}/mustChange`, false);
           await journal(ctx, "utilisateur", u.login, "nouveau mot de passe");
           toast(`Mot de passe de ${u.login} changé : ${np}`, "ok", 15000); render();
         });
@@ -151,7 +150,7 @@
       }
       if (b.dataset.a === "edit") dialog(userForm(u), async () => {
         const f = new FormData(dlgForm);
-        const n = Object.assign({}, u, { nom: f.get("nom").trim(), role: f.get("role"), ateliers: formAteliers(), actif: f.get("actif") === "on", mustChange: f.get("must") === "on" });
+        const n = Object.assign({}, u, { nom: f.get("nom").trim(), role: f.get("role"), ateliers: formAteliers(), actif: f.get("actif") === "on", mustChange: false });
         if (uid === ctx.user.uid && (n.role !== "admin" || !n.actif)) throw new Error("Vous ne pouvez pas retirer vos propres droits d'administrateur.");
         await Store.set("utilisateurs/" + uid, n); await journal(ctx, "utilisateur", u.login, "modification", u, n); toast("Compte mis à jour.", "ok"); render();
       });
@@ -164,33 +163,33 @@
             <li>Console Firebase &gt; Authentication &gt; Users : supprimez l'utilisateur <b>${esc(email)}</b> (menu ⋮ &gt; Supprimer le compte).</li>
             <li>Cliquez sur « Enregistrer » ci-dessous : l'accès est recréé avec le même identifiant, le même profil et ses ateliers.</li>
           </ol>
-          <label class="f">Mot de passe provisoire<input name="pwd" required minlength="8" value="${pwd}"></label>
-          <p class="muted" style="margin:8px 0 0">La personne devra le changer à sa prochaine connexion. Ses saisies déjà faites restent à son nom.</p>`, async () => {
+          <label class="f">Nouveau mot de passe<input name="pwd" required minlength="8" value="${pwd}"></label>
+          <p class="muted" style="margin:8px 0 0">Ses saisies déjà faites restent à son nom.</p>`, async () => {
           const np = new FormData(dlgForm).get("pwd");
           let nuid;
           try { nuid = await Auth.createAccount(u.login, np); }
           catch (e) { if (/existe déjà/.test(e.message)) throw new Error(`L'accès ${email} existe encore : supprimez-le d'abord dans la console Firebase (Authentication > Users), puis recommencez.`); throw e; }
-          const n = Object.assign({}, u, { mustChange: true, ancienUid: uid, recreeLe: nowIso(), recreePar: ctx.user.nom });
+          const n = Object.assign({}, u, { mustChange: false, ancienUid: uid, recreeLe: nowIso(), recreePar: ctx.user.nom });
           await Store.set("utilisateurs/" + nuid, n);
-          await Store.set("motsDePasse/" + nuid, { login: u.login, mdp: np, provisoire: true, modifieLe: nowIso(), par: ctx.user.nom });
+          await Store.set("motsDePasse/" + nuid, { login: u.login, mdp: np, modifieLe: nowIso(), par: ctx.user.nom });
           await Store.remove("utilisateurs/" + uid);
           try { await Store.remove("motsDePasse/" + uid); } catch (e) { /* rien à retirer */ }
           await journal(ctx, "utilisateur", u.login, "nouveau mot de passe (accès recréé)", { uid }, { uid: nuid });
-          prompt("Mot de passe provisoire (à transmettre à la personne) :", np); render();
+          prompt("Nouveau mot de passe (à transmettre à la personne) :", np); render();
         });
         return;
       }
       if (b.dataset.a === "pwd") {
         const pwd = genPwd();
-        if (!confirm(`Attribuer un nouveau mot de passe provisoire à ${u.nom} ?`)) return;
-        Auth.resetPassword(u.login, pwd).then(async () => { await Store.set(`utilisateurs/${uid}/mustChange`, true); await Store.set("motsDePasse/" + uid, { login: u.login, mdp: pwd, provisoire: true, modifieLe: nowIso(), par: ctx.user.nom }); await journal(ctx, "utilisateur", u.login, "réinitialisation mot de passe"); prompt("Mot de passe provisoire (à transmettre à la personne) :", pwd); render(); }).catch(e => toast(e.message, "err", 8000));
+        if (!confirm(`Attribuer un nouveau mot de passe à ${u.nom} ?`)) return;
+        Auth.resetPassword(u.login, pwd).then(async () => { await Store.set(`utilisateurs/${uid}/mustChange`, false); await Store.set("motsDePasse/" + uid, { login: u.login, mdp: pwd, modifieLe: nowIso(), par: ctx.user.nom }); await journal(ctx, "utilisateur", u.login, "réinitialisation mot de passe"); prompt("Mot de passe provisoire (à transmettre à la personne) :", pwd); render(); }).catch(e => toast(e.message, "err", 8000));
       }
     };
     $("#u-add").onclick = () => dialog(userForm({}, true), async () => {
       const f = new FormData(dlgForm), login = f.get("login").trim().toLowerCase();
       if (Object.values(users).some(u => u.login === login)) throw new Error("Cet identifiant existe déjà.");
       await createUser(login, f.get("nom").trim(), f.get("role"), formAteliers(), f.get("pwd"));
-      toast(`Compte ${login} créé. Mot de passe provisoire : ${f.get("pwd")}`, "ok", 15000); render();
+      toast(`Compte ${login} créé. Mot de passe : ${f.get("pwd")}`, "ok", 15000); render();
     });
 
     // import CSV / Excel : comptes + ateliers (désignation, N° de centres de charge YListOFFerm)

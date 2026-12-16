@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v2.9.3 : guide de mise en service
+# Inventaire des encours SOPAL — v2.9.4 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -13,7 +13,7 @@ Le site est un ensemble de pages HTML statiques, à déposer tel quel sur un hé
 
 1. Ouvrir `index.html` dans Chrome ou Edge (ou publier le dossier sur GitHub Pages).
 2. Écran « Initialisation » : identifiant `admin` et le mot de passe de la ligne admin du fichier `comptes_utilisateurs.xlsx`.
-3. Administration > Utilisateurs > Importer des comptes : choisir le fichier des comptes (colonnes identifiant, nom, role, Designation atelier, N°ateliers, mot_de_passe_provisoire). Il crée les comptes et remplace la liste des ateliers : un atelier = une désignation regroupant un ou plusieurs centres de charge YListOFFerm, avec un seul superviseur. Réimporter le fichier met à jour les comptes existants sans changer leur mot de passe.
+3. Administration > Utilisateurs > Importer des comptes : choisir le fichier des comptes (colonnes identifiant, nom, role, Designation atelier, N°ateliers, mot_de_passe). Il crée les comptes et remplace la liste des ateliers : un atelier = une désignation regroupant un ou plusieurs centres de charge YListOFFerm, avec un seul superviseur. Réimporter le fichier met à jour les comptes existants sans changer leur mot de passe.
 4. Administration > Campagnes : créer une campagne, puis « Ouvrir à la saisie ».
 5. Se déconnecter et se connecter avec un compte responsable : la fiche d'inventaire s'ouvre directement.
 
@@ -48,8 +48,9 @@ Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt Git
 ### 2.4 Comptes et mots de passe
 
 - Les identifiants sont convertis en adresses `identifiant@inventaire-sopal.local` (aucun e-mail n'est envoyé).
-- Coffre des mots de passe : le mot de passe de chaque compte est enregistré à sa création et à chaque changement (`motsDePasse` dans la base). Seul l'administrateur peut le lire : Administration > Utilisateurs, colonne « Mot de passe » (« voir » par compte, « Afficher les mots de passe » pour tous) et « Exporter les comptes » (Excel). Chaque affichage et chaque export est tracé au journal. Les mots de passe y sont en clair : demander aux utilisateurs de ne pas réutiliser un mot de passe personnel.
-- Nouveau mot de passe : Administration > Utilisateurs > « Nouveau mot de passe ». Le mot de passe est changé directement, provisoire ou définitif au choix. Pour un compte dont le mot de passe n'est pas dans le coffre (« inconnu »), le site indique l'adresse à supprimer d'abord dans la console Firebase (Authentication > Users > ⋮ > Supprimer le compte), puis recrée l'accès avec le même identifiant et le même profil ; les saisies déjà faites restent au nom de la personne.
+- Les mots de passe sont donnés par l'administrateur (fichier des comptes ou « Créer un compte ») et ce sont eux qui servent : les utilisateurs ne peuvent pas choisir ni changer leur mot de passe (pas de changement à la première connexion, pas de lien « Mot de passe »). Seul l'administrateur peut changer le sien (lien « Mot de passe » en haut de page) et celui des autres.
+- Coffre des mots de passe : le mot de passe de chaque compte est enregistré à sa création et à chaque changement (`motsDePasse` dans la base). Seul l'administrateur peut le lire : Administration > Utilisateurs, colonne « Mot de passe » (« voir » par compte, « Afficher les mots de passe » pour tous) et « Exporter les comptes » (Excel). Chaque affichage et chaque export est tracé au journal. Les mots de passe y sont en clair : ne pas y mettre un mot de passe utilisé ailleurs.
+- Nouveau mot de passe : Administration > Utilisateurs > « Nouveau mot de passe ». Le mot de passe est changé directement. Pour un compte dont le mot de passe n'est pas dans le coffre (« inconnu »), le site indique l'adresse à supprimer d'abord dans la console Firebase (Authentication > Users > ⋮ > Supprimer le compte), puis recrée l'accès avec le même identifiant et le même profil ; les saisies déjà faites restent au nom de la personne.
 - Les référentiels (plusieurs Mo) sont gardés dans le navigateur de chaque poste et ne sont retéléchargés qu'après un nouvel import.
 - Offre Firebase gratuite (Spark) : 1 Go stocké, 10 Go téléchargés par mois, 100 connexions simultanées, largement suffisant pour une campagne d'inventaire.
 

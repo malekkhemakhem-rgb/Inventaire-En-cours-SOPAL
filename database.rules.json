@@ -15,16 +15,13 @@
       ".read": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true",
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin') || (auth != null && auth.uid === $uid && !root.child('config/initialise').exists())",
-        "mustChange": {
-          ".write": "auth != null && auth.uid === $uid && newData.val() === false"
-        }
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin') || (auth != null && auth.uid === $uid && !root.child('config/initialise').exists())"
       }
     },
     "motsDePasse": {
       ".read": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin')",
       "$uid": {
-        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin') || (auth != null && auth.uid === $uid)"
+        ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin')"
       }
     },
     "ateliers": {
