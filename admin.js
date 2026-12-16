@@ -92,7 +92,13 @@
   const formAteliers = () => { const o = {}; $$("input[name=at]:checked", dlgForm).forEach(i => o[K(i.value)] = true); return o; };
 
   async function createUser(login, nom, role, ateliersObj, pwd, email) {
-    const uid = await Auth.createAccount(login, pwd);
+    let uid;
+    try { uid = await Auth.createAccount(login, pwd); }
+    catch (e) {
+      if (!/existe déjà/.test(e.message)) throw e;
+      try { uid = await Auth.uidFor(login, pwd); }
+      catch (e2) { throw new Error(`le compte existe déjà dans Firebase avec un autre mot de passe : supprimez ${loginToEmail(login)} dans la console Firebase (Authentication > Users) puis réimportez`); }
+    }
     const p = { login, nom, role, ateliers: ateliersObj, actif: true, mustChange: false, creeLe: nowIso(), creePar: ctx.user.nom };
     if (email) p.email = email;
     await Store.set("utilisateurs/" + uid, p);
@@ -119,10 +125,12 @@
     const siteUrl = () => APP_CONFIG.SITE_URL || location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
     const mailLink = (uid, u) => {
       const ats = Object.keys(u.ateliers || {}).map(k => ctx.atelierLabel(unK(k))).join(", ");
-      const corps = [`Bonjour ${u.nom},`, "", `Voici votre accès au site Inventaire des encours SOPAL ${new Date().getFullYear()} :`, "",
-        `Lien du site : ${siteUrl()}`, `Identifiant : ${u.login}`, `Mot de passe : ${mdp[uid].mdp}`, ats ? `Atelier : ${ats}` : "", "",
-        "Ce mot de passe est personnel : ne le communiquez pas.", "", "Cordialement,", ctx.user.nom].filter((x, i, a) => !(x === "" && a[i - 1] === "")).join("\r\n");
-      return `mailto:${encodeURIComponent(u.email || "")}?subject=${encodeURIComponent("Accès au site Inventaire des encours SOPAL " + new Date().getFullYear())}&body=${encodeURIComponent(corps)}`;
+      const val = { lien: siteUrl(), identifiant: u.login, mot_de_passe: mdp[uid].mdp, atelier: ats || "—", nom: u.nom };
+      const remplir = t => String(t).replace(/\{(\w+)\}/g, (m, k) => k in val ? val[k] : m);
+      const corpsT = APP_CONFIG.MAIL_CORPS || ["Bonjour {nom},", "", "Lien du site : {lien}", "Identifiant : {identifiant}", "Mot de passe : {mot_de_passe}", "Atelier : {atelier}"];
+      const corps = (Array.isArray(corpsT) ? corpsT : String(corpsT).split("\n")).map(remplir).join("\r\n");
+      const objet = remplir(APP_CONFIG.MAIL_OBJET || "Accès au site Inventaire des encours SOPAL");
+      return `mailto:${encodeURIComponent(u.email || "")}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(corps)}`;
     };
     async function ouvrirMail(uid) {
       const u = users[uid]; if (!mdp[uid]) { toast("Mot de passe inconnu pour " + u.login + " : utilisez « Nouveau mot de passe ».", "warn"); return; }
@@ -139,6 +147,39 @@
           <td>${mdp[uid] ? `<button type="button" class="btn small" data-mail="${uid}">✉ Ouvrir le mail</button>${u.mailEnvoyeLe ? ` <small class="muted" data-fait="${uid}">déjà ouvert le ${esc(fmtDate(u.mailEnvoyeLe))}</small>` : `<small class="muted" data-fait="${uid}"></small>`}` : '<span class="chip err">mot de passe inconnu</span>'}</td></tr>`).join("")}</tbody></table></div>`, async () => { render(); });
       const ok = dlgForm.querySelector("button[value=ok]"); ok.textContent = "Fermer"; dlgForm.querySelector("button[value=cancel]").classList.add("hidden");
       dlgForm.querySelectorAll("button[data-mail]").forEach(b => b.onclick = async () => { await ouvrirMail(b.dataset.mail); const f = dlgForm.querySelector(`[data-fait="${b.dataset.mail}"]`); if (f) f.textContent = "✔ ouvert"; b.classList.add("primary"); });
+    };
+    // Réinitialisation des mots de passe : nouveaux mots de passe générés pour les comptes cochés
+    $("#u-reset").onclick = () => {
+      const list = Object.entries(users).filter(([uid, u]) => uid !== ctx.user.uid && u.actif !== false).sort((a, b) => (a[1].role + a[1].nom).localeCompare(b[1].role + b[1].nom));
+      dialog(`<h3 style="margin-top:0">Réinitialiser les mots de passe</h3>
+        <p class="muted" style="margin:0 0 8px">Un nouveau mot de passe est généré pour chaque compte coché. Vos propres accès ne changent pas. Ensuite, envoyez les accès avec « ✉ Mails d'accès aux superviseurs » ou « Exporter les comptes ».</p>
+        <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="rs-all" checked style="min-height:0"> Tout cocher</label>
+        <div class="tbl-wrap" style="max-height:360px"><table class="t"><thead><tr><th></th><th class="l">Compte</th><th>Rôle</th><th class="l">Résultat</th></tr></thead><tbody>
+        ${list.map(([uid, u]) => `<tr><td><input type="checkbox" name="rs" value="${uid}" ${mdp[uid] || Auth.canResetOthers ? "checked" : "disabled"} style="min-height:0"></td><td class="l">${esc(u.nom)} <small class="muted">${esc(u.login)}</small></td><td>${esc(ROLES[u.role] || u.role)}</td>
+          <td class="l" data-rs="${uid}">${mdp[uid] || Auth.canResetOthers ? "" : '<span class="chip warn">mot de passe actuel inconnu : « Nouveau mot de passe » sur sa ligne</span>'}</td></tr>`).join("")}</tbody></table></div>`, async () => {
+        const ids = [...dlgForm.querySelectorAll("input[name=rs]:checked")].map(i => i.value);
+        if (!ids.length) throw new Error("Aucun compte coché.");
+        if (!confirm(`Générer un nouveau mot de passe pour ${ids.length} compte(s) ? Les anciens ne fonctionneront plus.`)) return false;
+        const ok = dlgForm.querySelector("button[value=ok]"); ok.disabled = true;
+        let n = 0, ko = 0;
+        for (const uid of ids) {
+          const u = users[uid], np = genPwd(), cell = dlgForm.querySelector(`[data-rs="${uid}"]`);
+          cell.textContent = "…";
+          try {
+            await Auth.setPasswordFor(u.login, mdp[uid] ? mdp[uid].mdp : "", np);
+            await Store.set("motsDePasse/" + uid, { login: u.login, mdp: np, modifieLe: nowIso(), par: ctx.user.nom });
+            if (u.mustChange) await Store.set(`utilisateurs/${uid}/mustChange`, false);
+            mdp[uid] = { login: u.login, mdp: np }; n++;
+            cell.innerHTML = `<span class="chip ok">✔ ${esc(np)}</span>`;
+          } catch (e) { ko++; cell.innerHTML = `<span class="chip err">${esc(e.message)}</span>`; }
+        }
+        await journal(ctx, "utilisateur", ids.length + " comptes", `réinitialisation des mots de passe (${n} réussis, ${ko} échecs)`);
+        toast(`${n} mot(s) de passe réinitialisé(s)${ko ? ", " + ko + " échec(s)" : ""}.`, ko ? "warn" : "ok", 8000);
+        ok.textContent = "Fermer"; ok.disabled = false; dlgForm.querySelector("button[value=cancel]").classList.add("hidden");
+        dlgForm.onsubmit = ev => { ev.preventDefault(); dlg.close(); render(); };
+        return false;
+      });
+      $("#rs-all").onchange = e => dlgForm.querySelectorAll("input[name=rs]:not([disabled])").forEach(i => i.checked = e.target.checked);
     };
     $("#u-showpw").onclick = () => {
       showAll = !showAll; $("#u-showpw").textContent = showAll ? "🙈 Masquer les mots de passe" : "👁 Afficher les mots de passe";
@@ -259,13 +300,14 @@
             if (cur !== [...ats].sort().join(",")) p.chg.push("atelier");
             if (email && email !== (u.email || "")) p.chg.push("e-mail");
             if (u.actif === false) p.chg.push("réactivé");
-            if (pwd && (!mdp[ex.uid] || mdp[ex.uid].mdp !== pwd)) p.chg.push(pwd.length < 8 ? "mot de passe < 8 caractères (ignoré)" : "mot de passe");
+            // le mot de passe du compte connecté ne change pas à l'import (il se change par le lien « Mot de passe »)
+            if (pwd && ex.uid !== ctx.user.uid && (!mdp[ex.uid] || mdp[ex.uid].mdp !== pwd)) p.chg.push(pwd.length < 8 ? "mot de passe < 8 caractères (ignoré)" : "mot de passe");
           }
           return p;
         }).filter(p => p.login);
         // comptes actifs absents du nouveau fichier
         const dansFichier = new Set(pending.map(p => p.login));
-        absents = Object.entries(users).filter(([uid, u]) => !dansFichier.has(u.login) && u.actif !== false && uid !== ctx.user.uid);
+        absents = Object.entries(users).filter(([uid, u]) => !dansFichier.has(u.login) && u.actif !== false && uid !== ctx.user.uid && u.role !== "admin");
         const nNew = pending.filter(p => p.st === "nouveau").length, nMaj = pending.filter(p => p.st === "maj" && p.chg.length).length;
         const resp = code => pending.filter(p => p.ats.includes(code)).map(p => p.nom).join(", ");
         $("#u-preview").innerHTML = (groups.length ? `<h3 style="margin-top:14px">Ateliers du fichier (${groups.length})</h3>
@@ -324,7 +366,7 @@
               await Store.set("motsDePasse/" + uid, { login: p.login, mdp: p.pwd, modifieLe: nowIso(), par: ctx.user.nom });
               mdp[uid] = { mdp: p.pwd };
             }
-            const nu = Object.assign({}, u, { nom: p.nom, role, ateliers: at, actif: true, mustChange: false });
+            const nu = Object.assign({}, u, { nom: p.nom, role, ateliers: role === "admin" ? (u.ateliers || {}) : at, actif: true, mustChange: false });
             if (p.email) nu.email = p.email;
             await Store.set("utilisateurs/" + uid, nu); await journal(ctx, "utilisateur", p.login, "mise à jour (import) : " + p.chg.join(", "), u, nu); nMaj++;
           }

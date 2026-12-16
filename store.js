@@ -218,6 +218,7 @@
         await api.set("_auth/" + K(login) + "/hash", await sha(acc.salt + newPwd));
       },
       async setPasswordFor(login, current, newPwd) { await auth.resetPassword(login, newPwd); },
+      async uidFor(login, pwd) { const acc = nodeAt(["_auth", K(login)]); if (!acc || acc.hash !== await sha(acc.salt + pwd)) throw new Error("Identifiant ou mot de passe incorrect."); return acc.uid; },
       async diagnostic() { return [["ok", "Mode démonstration : les données restent dans ce navigateur, Firebase n'est pas utilisé."]]; }
     };
     return { api, auth };
@@ -307,6 +308,12 @@
       async resetPassword() { throw new Error("En mode Firebase, utilisez « Nouveau mot de passe » dans Administration > Utilisateurs."); },
       // L'administrateur connaît le mot de passe actuel (coffre des mots de passe) : connexion du compte dans une
       // application secondaire, puis changement du mot de passe. La session de l'administrateur n'est pas touchée.
+      async uidFor(login, pwd) {
+        const app2 = firebase.initializeApp(CFG.FIREBASE, "uid-" + Date.now());
+        try { const c = await app2.auth().signInWithEmailAndPassword(loginToEmail(login), pwd); const uid = c.user.uid; await app2.auth().signOut(); return uid; }
+        catch (e) { throw wrap(e); }
+        finally { await app2.delete(); }
+      },
       async setPasswordFor(login, current, newPwd) {
         const app2 = firebase.initializeApp(CFG.FIREBASE, "mdp-" + Date.now());
         try { const c = await app2.auth().signInWithEmailAndPassword(loginToEmail(login), current); await c.user.updatePassword(newPwd); await app2.auth().signOut(); }

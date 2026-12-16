@@ -6,7 +6,7 @@
                      Voir GUIDE.md avant de basculer.
    ===================================================================== */
 window.APP_CONFIG = {
-  VERSION: "2.9.5",
+  VERSION: "2.9.7",
   MODE: "firebase",
 
   // Projet Firebase (repris de la v1). Activer "Authentication > E-mail/Mot de passe"
@@ -39,9 +39,36 @@ window.APP_CONFIG = {
   //  - situations de REMARQUES_SITUATION_OF : OF acceptés en saisie manuelle, ligne enregistrée avec la remarque
   //  - toute autre situation (En attente, Edité…) et OF absent de YListOFFerm : remarque « OF inexistant »,
   //    la ligne est supprimée automatiquement
-  // Mail d'accès envoyé aux utilisateurs (Administration > Utilisateurs > ✉) : adresse du site à mettre dans le mail.
-  // Vide = adresse de la page ouverte par l'administrateur (ex. https://compte.github.io/inventaire-encours-sopal/).
-  SITE_URL: "",
+  // Mail d'accès envoyé aux utilisateurs (Administration > Utilisateurs > ✉).
+  // SITE_URL : lien mis dans le mail (vide = adresse de la page ouverte par l'administrateur).
+  // MAIL_OBJET / MAIL_CORPS : texte du mail ; {lien}, {identifiant}, {mot_de_passe}, {atelier}, {nom} sont remplacés.
+  SITE_URL: "https://malekkhemakhem-rgb.github.io/Inventaire-En-cours-SOPAL/",
+  MAIL_OBJET: "Accès au site Inventaire des encours SOPAL 2026 – Phase de test",
+  MAIL_CORPS: [
+    "Bonjour,",
+    "",
+    "Dans le cadre de la préparation de l’inventaire de fin d’année, nous vous communiquons ci-dessous vos accès au site Inventaire des encours SOPAL 2026 pour la phase de test.",
+    "",
+    "Le site a fait l’objet de plusieurs améliorations. Les remarques et suggestions formulées lors de l’inventaire de l’année dernière ont été prises en compte et intégrées.",
+    "",
+    "Lien du site : {lien}",
+    "",
+    "Vos identifiants de connexion :",
+    "",
+    "Identifiant : {identifiant}",
+    "",
+    "Mot de passe : {mot_de_passe}",
+    "",
+    "Atelier : {atelier}",
+    "",
+    "Date limite des tests : mardi 22/12/2026.",
+    "",
+    "Nous vous invitons à tester le site et à nous faire parvenir vos éventuelles remarques avant cette date.",
+    "",
+    "À l’issue de cette phase de test, le site sera hébergé sur le serveur afin d’être utilisé pour l’inventaire officiel de fin d’année.",
+    "",
+    "Cordialement,"
+  ],
   SITUATIONS_OF: ["En cours"],
   // Encours de charge (YENC-CHARG) : pas entre deux opérations d'un OF (5, 10, 15…) ; un numéro absent = opération soldée
   PAS_OPERATIONS: 5,
