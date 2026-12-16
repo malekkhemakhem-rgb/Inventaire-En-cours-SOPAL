@@ -217,7 +217,8 @@
         const acc = nodeAt(["_auth", K(login)]); if (!acc) throw new Error("Compte introuvable.");
         await api.set("_auth/" + K(login) + "/hash", await sha(acc.salt + newPwd));
       },
-      async setPasswordFor(login, current, newPwd) { await auth.resetPassword(login, newPwd); }
+      async setPasswordFor(login, current, newPwd) { await auth.resetPassword(login, newPwd); },
+      async diagnostic() { return [["ok", "Mode démonstration : les données restent dans ce navigateur, Firebase n'est pas utilisé."]]; }
     };
     return { api, auth };
   }
@@ -259,6 +260,9 @@
       if (c.includes("weak-password")) return "Le mot de passe doit contenir au moins 6 caractères.";
       if (c.includes("email-already-in-use")) return "Ce compte existe déjà.";
       if (c.includes("network")) return "Réseau indisponible.";
+      if (c.includes("operation-not-allowed") || c.includes("admin-restricted")) return "La connexion par adresse e-mail / mot de passe n'est pas activée dans Firebase : console Firebase > Authentication > Méthode de connexion > Adresse e-mail/Mot de passe > Activer.";
+      if (c.includes("configuration-not-found") || /CONFIGURATION_NOT_FOUND/.test((e && e.message) || "")) return "Authentication n'est pas démarré dans le projet Firebase : console Firebase > Authentication > Commencer, puis activer Adresse e-mail/Mot de passe.";
+      if (/PERMISSION_DENIED/i.test(c + " " + ((e && e.message) || ""))) return "Accès refusé par les règles de la base : collez le contenu de database.rules.json dans Realtime Database > Règles, puis Publier.";
       return (e && e.message) || String(e);
     };
     const wrap = e => { const x = new Error(msg(e)); x.code = e && e.code; return x; };
@@ -269,6 +273,22 @@
         catch (e) { throw wrap(e); }
       },
       async signOut() { await fauth.signOut(); },
+      // Vérification de la configuration Firebase (page de connexion) : base, règles, Authentication
+      async diagnostic() {
+        const out = [], t = (p, ms = 8000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("délai dépassé")), ms))]);
+        try { const v = (await t(db.ref("config").once("value"))).val() || {}; out.push(["ok", "Base de données joignable, règles du site publiées (lecture de config autorisée)."]);
+          out.push([v.initialise ? "ok" : "info", v.initialise ? "Site initialisé (compte administrateur créé)." : "Site pas encore initialisé : créez le compte administrateur."]); }
+        catch (e) { out.push(["err", /PERMISSION|denied/i.test(e.message) ? "Lecture de config refusée : les règles du site ne sont pas publiées. Collez database.rules.json dans Realtime Database > Règles > Publier." : "Base de données injoignable (" + e.message + ") : vérifiez databaseURL dans config.js et que Realtime Database est créée."]); }
+        try { await t(db.ref("fiches").limitToFirst(1).once("value")); out.push(["err", "Les anciennes règles (v1, ouvertes à tous) sont encore en place : publiez database.rules.json."]); }
+        catch (e) { if (/PERMISSION|denied/i.test(e.message)) out.push(["ok", "Données non lisibles sans connexion : règles de protection actives."]); }
+        const app2 = firebase.initializeApp(CFG.FIREBASE, "diag-" + Date.now());
+        try { await t(app2.auth().signInWithEmailAndPassword("diagnostic-" + Date.now() + "@" + CFG.EMAIL_DOMAIN, "x-diagnostic-1")); }
+        catch (e) { const c = e.code || "";
+          if (/user-not-found|invalid-credential|invalid-login|wrong-password/.test(c)) out.push(["ok", "Authentication actif, connexion par e-mail / mot de passe activée."]);
+          else out.push(["err", msg(e) + (c ? " (" + c + ")" : "")]); }
+        finally { await app2.delete(); }
+        return out;
+      },
       async createAccount(login, pwd) {
         // Application secondaire : la session de l'administrateur n'est pas remplacée.
         const app2 = firebase.initializeApp(CFG.FIREBASE, "creation-" + Date.now());

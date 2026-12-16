@@ -52,6 +52,8 @@
     </form>
   </section>
   <div class="small" id="mode"></div>
+  <div class="small"><button type="button" class="lnk" id="diag">Vérifier la configuration Firebase</button></div>
+  <div id="diag-res"></div>
 </div>
 
 <script>
@@ -69,7 +71,14 @@
   if (location.protocol === "file:" && /firefox/i.test(navigator.userAgent))
     $(".login-box").insertAdjacentHTML("afterbegin", `<div class="msg err">Firefox ne permet pas d'utiliser ce site ouvert depuis un dossier. Ouvrez index.html avec Chrome ou Edge, ou publiez le site (voir GUIDE.md).</div>`);
 
-  const initialise = await Store.get("config/initialise");
+  $("#diag").onclick = async () => {
+    $("#diag-res").innerHTML = `<div class="msg info">Vérification en cours…</div>`;
+    try { const r = await Auth.diagnostic(); $("#diag-res").innerHTML = r.map(([t, m]) => `<div class="msg ${t === "ok" ? "ok" : t === "err" ? "err" : "info"}">${t === "ok" ? "✔" : t === "err" ? "✖" : "•"} ${esc(m)}</div>`).join(""); }
+    catch (e) { $("#diag-res").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  };
+  let initialise;
+  try { initialise = await Promise.race([Store.get("config/initialise"), new Promise((_, rej) => setTimeout(() => rej(new Error("la base ne répond pas")), 12000))]); }
+  catch (e) { show("v-login"); say("#login-msg", "Lecture de la base impossible : " + esc(e.message) + ". Cliquez sur « Vérifier la configuration Firebase » ci-dessous."); return; }
   if (!initialise) show("v-init");
   else {
     const s = await Auth.ready();
@@ -122,18 +131,35 @@
     const login = $("#i-login").value.trim().toLowerCase(), pwd = $("#i-pwd").value;
     if (pwd !== $("#i-pwd2").value) return say("#init-msg", "Les deux mots de passe ne sont pas identiques.");
     if (!/^[a-z0-9._-]+$/.test(login)) return say("#init-msg", "Identifiant : lettres minuscules, chiffres, point, tiret.");
+    const etape = t => say("#init-msg", t, "info");
+    let ou = "";
     try {
       if (await Store.get("config/initialise")) { location.reload(); return; }
-      const uid = await Auth.createAccount(login, pwd);
+      ou = "création du compte"; etape("1/4 Création du compte…");
+      let uid;
+      try { uid = await Auth.createAccount(login, pwd); }
+      catch (e) {
+        if (!/existe déjà/.test(e.message)) throw e;
+        // compte déjà créé lors d'un essai précédent : on reprend avec le même mot de passe
+        try { uid = (await Auth.signIn(login, pwd)).uid; }
+        catch (e2) { throw new Error(`Le compte « ${login} » existe déjà dans Firebase avec un autre mot de passe. Saisissez le mot de passe utilisé lors du premier essai, ou supprimez ce compte dans la console Firebase (Authentication > Users) et recommencez.`); }
+      }
+      ou = "connexion"; etape("2/4 Connexion…");
       await Auth.signIn(login, pwd);
+      ou = "enregistrement du profil administrateur"; etape("3/4 Profil administrateur…");
       await Store.set("utilisateurs/" + uid, { login, nom: $("#i-nom").value.trim(), role: "admin", ateliers: {}, actif: true, mustChange: false, creeLe: nowIso() });
       await Store.set("motsDePasse/" + uid, { login, mdp: pwd, provisoire: false, modifieLe: nowIso(), par: $("#i-nom").value.trim() });
+      ou = "création des ateliers"; etape("4/4 Ateliers et fin de l'initialisation…");
       const at = {}; DEFAULT_ATELIERS.forEach(a => at[K(a.code)] = a);
       await Store.set("ateliers", at);
+      ou = "fin de l'initialisation";
       await Store.set("config/initialise", true);
       App.touch();
       location.href = "admin.html?tab=utilisateurs&init=1";
-    } catch (e) { say("#init-msg", esc(e.message)); }
+    } catch (e) {
+      const m = /PERMISSION_DENIED|permission/i.test(e.message) ? "Accès refusé par les règles de la base : collez le contenu de database.rules.json dans Realtime Database > Règles, puis Publier. Recommencez ensuite avec le même identifiant et le même mot de passe." : e.message;
+      say("#init-msg", `Échec à l'étape « ${esc(ou)} » : ${esc(m)}<br><small>Cliquez sur « Vérifier la configuration Firebase » en bas de la page.</small>`);
+    }
   };
 })();
 </script>
