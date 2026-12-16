@@ -250,6 +250,7 @@
       if (type === "charge") {
         const sit = out[fields.findIndex(f => f.k === "situation")];
         if (!enCours(sit)) { ignores[sit || "(vide)"] = (ignores[sit || "(vide)"] || 0) + 1; return; }
+        const key = JSON.stringify(out); if (seen.has(key)) { doublons++; return; } seen.add(key);
         kept[sit] = (kept[sit] || 0) + 1;
       }
       if (type === "ofencours") {

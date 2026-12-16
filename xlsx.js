@@ -258,5 +258,28 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  window.XL = { read, build, download, parseCsv };
+  // Plusieurs fichiers mis bout à bout : les colonnes des fichiers suivants sont recalées sur les en-têtes du premier
+  async function readMany(files, opts) {
+    files = [...files]; if (files.length === 1) { const r = await read(files[0], opts); r.fichiers = [{ nom: files[0].name, lignes: r.rows.length, retenu: true }]; return r; }
+    let headers = null; const rows = [], src = [], feuilles = [], fichiers = [];
+    for (const f of files) {
+      let r;
+      try { r = await read(f, opts); } catch (e) { fichiers.push({ nom: f.name, lignes: 0, retenu: false, motif: e.message }); continue; }
+      (r.feuilles || []).forEach(x => feuilles.push(Object.assign({}, x, { nom: f.name + (x.nom ? " · " + x.nom : "") })));
+      if (!r.rows.length) { fichiers.push({ nom: f.name, lignes: 0, retenu: false, motif: "aucune ligne" }); continue; }
+      let colMap = null, manquantes = [];
+      if (!headers) headers = r.headers;
+      else {
+        const idx = new Map(r.headers.map((h, j) => [normH(h), j]).filter(([h]) => h));
+        colMap = headers.map(h => idx.has(normH(h)) ? idx.get(normH(h)) : -1);
+        manquantes = headers.filter((h, i) => h && colMap[i] < 0);
+        if (manquantes.length === headers.filter(h => h).length) { fichiers.push({ nom: f.name, lignes: 0, retenu: false, motif: "en-têtes différents du premier fichier" }); continue; }
+      }
+      r.rows.forEach((row, i) => { rows.push(colMap ? colMap.map(j => j < 0 ? "" : (row[j] ?? "")) : row); src.push(f.name + " " + (r.src ? r.src[i] : i + 2)); });
+      fichiers.push({ nom: f.name, lignes: r.rows.length, retenu: true, manquantes });
+    }
+    if (!headers) throw new Error("Aucune ligne lisible dans les fichiers choisis.");
+    return { headers, rows, src, feuilles, fichiers };
+  }
+  window.XL = { read, readMany, build, download, parseCsv };
 })();

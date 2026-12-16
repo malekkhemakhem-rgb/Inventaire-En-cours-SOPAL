@@ -346,14 +346,15 @@
     };
     $("#r-cancel").onclick = () => { $("#r-panel").classList.add("hidden"); curType = null; };
     $("#r-file").onchange = async ev => {
-      const f = ev.target.files[0]; if (!f) return;
-      $("#r-map").innerHTML = '<p class="muted">Lecture du fichier…</p>';
-      try { file = await XL.read(f, { toutesFeuilles: true }); file.name = f.name; } catch (e) { $("#r-map").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+      const fs = [...ev.target.files]; if (!fs.length) return;
+      $("#r-map").innerHTML = `<p class="muted">Lecture ${fs.length > 1 ? "des " + fs.length + " fichiers" : "du fichier"}…</p>`;
+      try { file = await XL.readMany(fs, { toutesFeuilles: true }); file.name = fs.length > 1 ? fs.length + " fichiers : " + fs.map(f => f.name).join(" + ") : fs[0].name; } catch (e) { $("#r-map").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
       const T = Ref.TYPES[curType], map = Ref.guessMapping(curType, file.headers);
       const opts = sel => `<option value="">— aucune —</option>` + file.headers.map((h, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc(h || "Colonne " + (i + 1))}</option>`).join("");
-      const fe = file.feuilles || [], multi = fe.length > 1;
-      const feuillesTxt = multi ? `<div class="msg info">${fe.length} feuilles dans le fichier : ${fe.map(x => x.retenue ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.suite ? " (suite sans en-têtes)" : ""}` : `${esc(x.nom)} ignorée (${esc(x.motif)})`).join(" · ")}.</div>` : "";
-      $("#r-map").innerHTML = `${feuillesTxt}<p>${fmtN(file.rows.length)} lignes lues${multi ? ` sur ${fe.filter(x => x.retenue).length} feuille(s)` : ""}, ${file.headers.length} colonnes. Associez chaque champ à une colonne du fichier :</p>
+      const fe = file.feuilles || [], multi = fe.length > 1, fi = file.fichiers || [];
+      const fichiersTxt = fi.length > 1 ? `<div class="msg info">${fi.length} fichiers mis bout à bout : ${fi.map(x => x.retenu ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.manquantes && x.manquantes.length ? ` <span class="chip warn">colonnes absentes : ${esc(x.manquantes.join(", "))}</span>` : ""}` : `${esc(x.nom)} ignoré (${esc(x.motif)})`).join(" · ")}. Les lignes identiques présentes dans plusieurs fichiers ne sont gardées qu'une fois.</div>` : "";
+      const feuillesTxt = multi && fi.length <= 1 ? `<div class="msg info">${fe.length} feuilles dans le fichier : ${fe.map(x => x.retenue ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.suite ? " (suite sans en-têtes)" : ""}` : `${esc(x.nom)} ignorée (${esc(x.motif)})`).join(" · ")}.</div>` : "";
+      $("#r-map").innerHTML = `${fichiersTxt}${feuillesTxt}<p>${fmtN(file.rows.length)} lignes lues${fi.length > 1 ? ` dans ${fi.filter(x => x.retenu).length} fichiers` : multi ? ` sur ${fe.filter(x => x.retenue).length} feuille(s)` : ""}, ${file.headers.length} colonnes. Associez chaque champ à une colonne du fichier :</p>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${T.fields.map(f => `<label class="f">${esc(f.label)}${f.req ? " *" : ""}<select data-k="${f.k}">${opts(map[f.k])}</select></label>`).join("")}</div>
         <div id="r-prev" style="margin-top:12px"></div>`;
       $$("#r-map select").forEach(s => s.onchange = preview); preview();
@@ -397,7 +398,7 @@
         <table class="t" style="margin-top:6px;max-width:720px"><thead><tr><th class="n">Opération</th><th>Centre de charge</th><th>Atelier</th><th>Poste</th><th class="n">Reste de l'opération</th><th class="n">Qté présente</th></tr></thead><tbody>
         ${ex[1].ops.map(o => `<tr><td class="n">${fmtN(o.op)}</td><td>${esc(o.c)}</td><td class="l">${esc(ctx.atelierLabel(groupOf(o.c)))}</td><td>${esc(o.poste)}</td><td class="n">${fmtQ(o.rest)}</td><td class="n"><b>${fmtQ(o.pres)}</b></td></tr>`).join("")}</tbody></table>
         <small class="muted">Une opération absente du fichier est soldée : les pièces sont à l'opération suivante. Qté présente = reste de l'opération − reste de l'opération précédente ; une quantité déclarée faite à une opération est forcément passée par les précédentes (le reste retenu est le plus petit de l'opération et des suivantes).</small></details>` : "";
-      return `<div class="msg info">OF retenus : situation <b>${esc((APP_CONFIG.SITUATIONS_OF || ["En cours"]).join(", "))}</b> (${fmtN(built.rows.length)} opérations). Lignes écartées — ${ign || "aucune"}.<br>
+      return `<div class="msg info">OF retenus : situation <b>${esc((APP_CONFIG.SITUATIONS_OF || ["En cours"]).join(", "))}</b> (${fmtN(built.rows.length)} opérations). Lignes écartées — ${ign || "aucune"}${built.doublons ? ` · lignes en double fusionnées : ${fmtN(built.doublons)}` : ""}.<br>
         Résultat : <b>${fmtN(ofs.size)}</b> OF en cours, dont <b>${fmtN(multi)}</b> passant par plusieurs centres de charge ; <b>${fmtN(couples)}</b> OF attendus en atelier (couples OF / centre de charge avec une quantité présente)${sansPres ? `, ${fmtN(sansPres)} OF sans quantité présente` : ""} ; ${fmtN(centres.size)} centres de charge.
         ${ylSans !== null ? `<br>Comparaison avec YListOFFerm : ${fmtN(ylSans)} OF en cours de YListOFFerm n'ont plus d'opération restante (non attendus en atelier) ; ${fmtN(horsYl)} OF en cours ici n'y sont pas « En cours » (acceptés en saisie).` : ""}
         ${nouveaux.length ? `<br>Centres de charge rattachés à aucun atelier, ajoutés à l'import comme ateliers « à compléter » : ${esc(nouveaux.join(", "))}.` : ""}${exHtml}</div>`;
@@ -434,7 +435,7 @@
       const started = C && C.statut === "ouverte" && Object.keys(await Store.get(`campagnes/${C.id}/lignes`) || {}).length > 0;
       const lock = started && curType === "encours";
       $("#r-prev").innerHTML = `<div class="tbl-wrap"><table class="t"><thead><tr>${T.fields.map(f => `<th>${esc(f.label)}</th>`).join("")}</tr></thead><tbody>${built.rows.slice(0, 5).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <p><strong>${fmtN(built.rows.length)}</strong> lignes valides, <strong>${fmtN(built.rejets.length)}</strong> rejetées.${built.rejets.length ? " Exemples : " + esc(built.rejets.slice(0, 5).map(r => (file.feuilles && file.feuilles.length > 1 ? "feuille " : "ligne ") + r.ligne + " (" + r.motif + ")").join(" ; ")) : ""}</p>
+        <p><strong>${fmtN(built.rows.length)}</strong> lignes valides, <strong>${fmtN(built.rejets.length)}</strong> rejetées.${built.rejets.length ? " Exemples : " + esc(built.rejets.slice(0, 5).map(r => ((file.fichiers && file.fichiers.length > 1) || (file.feuilles && file.feuilles.length > 1) ? "" : "ligne ") + r.ligne + " (" + r.motif + ")").join(" ; ")) : ""}</p>
         ${curType === "ofencours" ? ofSummary() : curType === "charge" ? chargeSummary() : ""}
         ${lock ? `<div class="msg warn">Les comptages ont commencé : le stock encours doit rester figé à la date de l'inventaire. <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="r-force" style="min-height:0"> Je confirme vouloir remplacer ce référentiel (réouverture explicite).</label></div>` : ""}
         <button class="btn primary" id="r-ok">Remplacer le référentiel par ces ${fmtN(built.rows.length)} lignes</button>`;
@@ -443,7 +444,7 @@
         if (lock && !($("#r-force") || {}).checked) return toast("Cochez la confirmation de réouverture.", "warn");
         if (!built.rows.length) return toast("Aucune ligne valide.", "warn");
         $("#r-ok").disabled = true; $("#r-ok").textContent = "Enregistrement…";
-        const meta = { type: curType, fichier: file.name, dateExtraction: $("#r-date").value, dateImport: nowIso(), auteur: ctx.user.uid, auteurNom: ctx.user.nom, nbLignes: built.rows.length, nbRejets: built.rejets.length };
+        const meta = { type: curType, fichier: file.name.length > 300 ? file.name.slice(0, 297) + "…" : file.name, dateExtraction: $("#r-date").value, dateImport: nowIso(), auteur: ctx.user.uid, auteurNom: ctx.user.nom, nbLignes: built.rows.length, nbRejets: built.rejets.length };
         try {
           const avant = await Store.get("referentiels/" + curType + "/meta");
           await Store.set("referentiels/" + curType, { meta, data: JSON.stringify(built.rows) });

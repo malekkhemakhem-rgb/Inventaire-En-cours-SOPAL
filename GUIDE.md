@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v2.9.1 : guide de mise en service
+# Inventaire des encours SOPAL — v2.9.3 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -40,7 +40,12 @@ La version livrée pour GitHub est déjà réglée en `MODE: "firebase"` sur le 
 
 Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt GitHub ; la nouvelle version est en ligne en 1 à 2 minutes (recharger avec Ctrl+F5).
 
-### 2.3 Comptes et mots de passe
+### 2.3 Où sont les données dans Firebase
+
+- Saisies 2025 de la v1 : nœuds `fiches`, `ArticlesSansOF`, `OFManquants` à la racine. Le nouveau site ne les lit ni ne les modifie ; une fois les nouvelles règles publiées, elles ne sont plus lisibles depuis le web (seulement depuis la console Firebase). Après sauvegarde (⋮ > Exporter en JSON), elles peuvent être supprimées depuis la console.
+- Nouveau site : `campagnes/<campagne>/` (`meta`, `fiches` = en-têtes des fiches, `lignes` = lignes saisies, `justifs` = OF manquants justifiés, `clotures`), `utilisateurs`, `motsDePasse`, `ateliers`, `referentiels` (états X3 importés) et `referentielsHistorique`, `journal`, `config`.
+
+### 2.4 Comptes et mots de passe
 
 - Les identifiants sont convertis en adresses `identifiant@inventaire-sopal.local` (aucun e-mail n'est envoyé).
 - Coffre des mots de passe : le mot de passe de chaque compte est enregistré à sa création et à chaque changement (`motsDePasse` dans la base). Seul l'administrateur peut le lire : Administration > Utilisateurs, colonne « Mot de passe » (« voir » par compte, « Afficher les mots de passe » pour tous) et « Exporter les comptes » (Excel). Chaque affichage et chaque export est tracé au journal. Les mots de passe y sont en clair : demander aux utilisateurs de ne pas réutiliser un mot de passe personnel.
@@ -53,6 +58,7 @@ Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt Git
 Administration > Référentiels X3 > Importer, pour chacun des référentiels : articles, OF en cours (état X3 YListOFFerm, qui fournit les liens article / OF et les composants), encours de charge (OF attendus par atelier), stock encours, articles exclus.
 
 - Formats acceptés : Excel `.xls` (export X3 / Crystal) ou `.xlsx`, ou CSV (séparateur `;` ou `,`). Une ligne de titre au-dessus des en-têtes est ignorée.
+- Plusieurs fichiers peuvent être choisis en une fois (Ctrl+clic dans la fenêtre de choix, par exemple l'encours de charge extrait en plusieurs fois) : leurs lignes sont mises bout à bout, les colonnes des fichiers suivants sont recalées sur les en-têtes du premier, et une ligne identique présente dans deux fichiers n'est gardée qu'une fois. L'import remplace tout le référentiel : choisir tous les fichiers ensemble.
 - Toutes les feuilles du classeur sont lues et mises bout à bout : une feuille qui reprend les mêmes en-têtes (même dans un autre ordre) ou une feuille de suite sans en-têtes est ajoutée ; une feuille vide ou aux en-têtes différents est ignorée. L'écran d'import indique, feuille par feuille, le nombre de lignes retenues, et les lignes rejetées sont désignées par « feuille + ligne ».
 - YListOFFerm : toutes les lignes sont importées, et la situation (colonne Flag Suivi) décide de l'usage :
   - « En cours » : OF proposés dans la liste déroulante de la colonne OF, comptés comme OF attendus des ateliers, composants de la fenêtre d'assemblage ;
