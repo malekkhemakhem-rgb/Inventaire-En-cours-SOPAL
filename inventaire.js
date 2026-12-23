@@ -170,7 +170,7 @@
   }
   ["#poste", "#annee", "#page-num", "#nat-autre"].forEach(s => $(s).addEventListener("change", () => { $(s).classList.remove("bad"); saveHeader(); if (s === "#poste") findExisting(); }));
   $$("#natures input[type=checkbox]").forEach(c => c.addEventListener("change", saveHeader));
-  $("#atelier").addEventListener("change", () => { AT = $("#atelier").value; preRemplirResp(); $("#atelier").classList.remove("bad"); etat(); ensureRows(); applyEditable(); rows.forEach(evaluate); findExisting(); if (!$("#of-missing-block").classList.contains("hidden")) renderMissing(); });
+  $("#atelier").addEventListener("change", () => { AT = $("#atelier").value; preRemplirResp(); $("#atelier").classList.remove("bad"); etat(); ensureRows(); applyEditable(); rows.forEach(evaluate); findExisting(); if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   // Une fiche existe déjà pour cet atelier et ce poste : on la rouvre (comme « Mes saisies précédentes »)
   async function findExisting() {
     if (fid || !AT) return;
@@ -464,7 +464,7 @@
       : `Aucun OF en cours connu pour <b>${esc(A)}</b> : utilisez « Composants sans OF ».`;
     const headM = head + masques;
     const exact = list.findIndex(x => x.of === f);
-    openDD(r, "of", list.map(x => ({ v: x.of, html: `<b>${esc(x.of)}</b> <span class="dd-m">${x.atelier ? "· atelier " + esc(x.atelier) : ""}${x.qteOF !== null ? " · qté OF " + fmtQ(x.qteOF) : ""}${x.restante !== null && x.restante !== undefined ? " · reste OF " + fmtQ(x.restante) : ""}${x.parent ? " · composant de " + esc(x.parent) : ""}${x.attenduAtelier !== null && x.attenduAtelier !== undefined ? " · attendu atelier " + fmtQ(Math.round(x.attenduAtelier * 1000) / 1000) : ""}${x.stock !== null ? " · encours X3 " + fmtQ(x.stock) : ""}${x.presences ? (x.presences.length ? " · présent : " + x.presences.map(p => esc(ctx.atelierLabel(p.atelier)) + " " + fmtQ(Math.round(p.q * 1000) / 1000)).join(", ") : " · aucune quantité présente en atelier") : ""}</span>${Ref.idx.comp && Ref.idx.comp.get(x.of) && !x.parent ? ` <span class="chip info">${Ref.idx.comp.get(x.of).size} compo.</span>` : ""}${x.atelier === AT ? ' <span class="chip ok">cet atelier</span>' : ""}` })), headM, exact >= 0 ? exact : (f ? -1 : 0));
+    openDD(r, "of", list.map(x => ({ v: x.of, html: `<b>${esc(x.of)}</b> <span class="dd-m">${x.atelier ? "· atelier " + esc(x.atelier) : ""}${x.qteOF !== null ? " · qté OF " + fmtQ(x.qteOF) : ""}${x.restante !== null && x.restante !== undefined ? " · reste OF " + fmtQ(x.restante) : ""}${x.parent ? " · composant de " + esc(x.parent) : ""}${x.attenduAtelier !== null && x.attenduAtelier !== undefined ? " · attendu atelier " + fmtQ(Math.round(x.attenduAtelier * 1000) / 1000) : ""}${x.stock !== null ? " · encours X3 " + fmtQ(x.stock) : ""}${x.flux ? " · flux " + x.flux.ateliers.map(a => esc(ctx.atelierLabel(a))).join(" → ") + " · prévu " + fmtQ(Math.round(x.flux.prevue * 1000) / 1000) : ""}</span>${Ref.idx.comp && Ref.idx.comp.get(x.of) && !x.parent ? ` <span class="chip info">${Ref.idx.comp.get(x.of).size} compo.</span>` : ""}${x.atelier === AT ? ' <span class="chip ok">cet atelier</span>' : ""}` })), headM, exact >= 0 ? exact : (f ? -1 : 0));
   }
   window.addEventListener("scroll", ev => { if (!dd || !dd.el.contains(ev.target)) closeDD(); }, true);
 
@@ -530,11 +530,13 @@
     allLines = v;
     const busy = rows.some(r => r.dirty || r.saving || (!r.id && !isEmpty(r)));
     if (remote && !busy) render(); else rows.forEach(evaluate);
-    if (!$("#of-missing-block").classList.contains("hidden")) renderMissing();
+    if (!$("#of-missing-block").classList.contains("hidden")) renderPanel();
   });
-  Store.on(base + "/clotures", v => { const was = isClosed(AT); clotures = v || {}; if (was !== isClosed(AT)) { etat(); render(); } if (!$("#of-missing-block").classList.contains("hidden")) renderMissing(); });
+  Store.on(base + "/clotures", v => { const was = isClosed(AT); clotures = v || {}; if (was !== isClosed(AT)) { etat(); render(); } if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   let justifs = {};
-  Store.on(base + "/justifs", v => { justifs = v || {}; if (!$("#of-missing-block").classList.contains("hidden")) renderMissing(); });
+  let remarques = {};
+  Store.on(base + "/remarquesFlux", v => { remarques = v || {}; if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
+  Store.on(base + "/justifs", v => { justifs = v || {}; if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   window.addEventListener("beforeunload", ev => { if (rows.some(r => r.saving || (r.dirty && !(!r.id && isEmpty(r))))) { ev.preventDefault(); ev.returnValue = ""; } });
 
   // ---------- boutons ----------
@@ -552,7 +554,96 @@
     else { msg(`Fiche enregistrée : ${todo.length} ligne(s).`, "ok"); setTimeout(() => msg(""), 5000); }
   };
 
-  // ✅ Terminer saisie : OF attendus de l'atelier non comptés -> justification -> clôture
+  // ✅ Terminer saisie
+  //  - encours de charge importé : fin de saisie de l'atelier + recoupement par flux de fabrication (renderFlux)
+  //  - sinon : OF attendus de l'atelier non comptés -> justification -> clôture (renderMissing)
+  const renderPanel = () => Ref.idx.flux ? renderFlux() : renderMissing();
+  const fluxOuverts = new Set(), brouillons = new Map(); let dejaVu = false;
+  function etatAtelier(a) {
+    if (isClosed(a)) return "terminee";
+    return Object.values(allLines).some(l => !l.supprime && l.atelier === a) ? "encours" : "attente";
+  }
+  const ETATS = { terminee: ["ok", "Terminée"], encours: ["warn", "En cours"], attente: ["", "En attente"] };
+  const chipEtat = e => `<span class="chip ${ETATS[e][0]}">${ETATS[e][1]}</span>`;
+  const peutRemarquer = f => ctx.user.role === "admin" || f.ateliers.some(a => App.can.saisir(ctx, a));
+  function renderFlux() {
+    const box = $("#of-missing-block");
+    if (!AT) { box.innerHTML = `<div class="msg warn">Choisissez d'abord l'atelier.</div>`; return; }
+    // garder ce qui est en cours de frappe et les flux ouverts
+    box.querySelectorAll("textarea[data-rq]").forEach(t => brouillons.set(t.dataset.rq, t.value));
+    const rec = Ref.recoupementFlux(allLines), keys = (Ref.idx.fluxByAtelier.get(AT) || []).filter(k => rec.has(k));
+    const cl = clotures[K(AT)], closed = isClosed(AT);
+    const L = a => esc(ctx.atelierLabel(a));
+    const fl = keys.map(k => { const f = rec.get(k), et = f.ateliers.map(etatAtelier), ok = et.every(e => e === "terminee"); return { f, et, ok, nTerm: et.filter(e => e === "terminee").length }; })
+      .sort((a, b) => (b.ok - a.ok) || (b.f.nonComptes.length - a.f.nonComptes.length) || (b.f.ofs.length - a.f.ofs.length));
+    const tot = fl.reduce((s, x) => s + x.f.ofs.length, 0), cpt = fl.reduce((s, x) => s + x.f.ofs.filter(o => o.compte).length, 0);
+    const nc = fl.filter(x => x.ok).reduce((s, x) => s + x.f.nonComptes.length, 0);
+    const rq = of => remarques[K(of)] || {};
+    box.innerHTML = `<h4>✅ Terminer la saisie — atelier ${L(AT)}</h4>
+      <div style="font-size:15px;margin-bottom:8px">État de l'atelier : ${chipEtat(etatAtelier(AT))}${closed ? ` <small class="muted">le ${esc(fmtDate(cl.date))} par ${esc(cl.parNom)}</small>` : ""}
+        · <b>${fmtN(fl.length)}</b> flux · <b>${fmtN(tot)}</b> OF en cours dans ces flux · <b>${fmtN(cpt)}</b> comptés dans leur flux
+        ${nc ? ` · <b style="color:var(--err)">${fmtN(nc)} OF non comptés à vérifier</b>` : ""}</div>
+      <p class="muted" style="margin:4px 0 8px">Un OF est compté s'il est saisi dans l'un des ateliers de son flux. Le recoupement d'un flux s'affiche quand <b>tous</b> ses ateliers ont terminé leur saisie.</p>
+      <div style="text-align:center;margin:8px 0 12px">
+        ${!closed && App.can.justifier(ctx, AT) ? `<button class="b primary" id="b-close">🔒 Terminer la saisie de l'atelier</button>` : ""}
+        ${closed && App.can.rouvrir(ctx) ? `<button class="b" id="b-reopen">🔓 Rouvrir l'atelier</button>` : ""}
+        <button class="b" id="b-miss-xlsx">📥 Télécharger Excel</button>
+      </div>
+      ${fl.map(({ f, et, ok, nTerm }) => `<details class="flux" data-flux="${esc(f.key)}" ${fluxOuverts.has(f.key) || (!dejaVu && ok && f.nonComptes.length) ? "open" : ""} style="border:1px solid var(--line,#d6dbe1);border-radius:8px;padding:6px 10px;margin:6px 0">
+        <summary style="cursor:pointer"><b>${f.ateliers.map(L).join(" → ")}</b> · ${fmtN(f.ofs.length)} OF ·
+          ${ok ? (f.nonComptes.length ? `<span class="chip err">${fmtN(f.nonComptes.length)} OF non compté(s)</span>` : '<span class="chip ok">Recoupement : tous les OF comptés</span>') : `<span class="chip warn">${nTerm}/${f.ateliers.length} ateliers terminés</span>`}</summary>
+        <table class="t" style="margin:8px 0;width:auto"><thead><tr><th class="l">Atelier</th><th>État de saisie</th></tr></thead><tbody>
+          ${f.ateliers.map((a, i) => `<tr><td class="l">${L(a)}${a === AT ? " <small class=\"muted\">(cet atelier)</small>" : ""}</td><td>${chipEtat(et[i])}${et[i] === "terminee" && clotures[K(a)] ? ` <small class="muted">${esc(fmtDate(clotures[K(a)].date))}</small>` : ""}</td></tr>`).join("")}
+          <tr><td class="l"><b>État du flux</b></td><td>${ok ? '<span class="chip ok">Terminé</span>' : '<span class="chip warn">En cours</span>'}</td></tr></tbody></table>
+        ${!ok ? `<div class="msg info">Recoupement disponible quand tous les ateliers du flux auront terminé leur saisie. En attente de : ${f.ateliers.filter((a, i) => et[i] !== "terminee").map(L).join(", ")}.</div>`
+        : `${f.nonComptes.length ? `<div class="tbl-wrap" style="max-height:420px"><table class="t"><thead><tr><th>OF</th><th>Article</th><th class="n">Qté prévue</th><th>Remarque</th><th class="l">Remarques des superviseurs</th>${peutRemarquer(f) ? "<th class=\"l\">Ma remarque</th>" : ""}</tr></thead><tbody>
+            ${f.nonComptes.map(o => { const r = rq(o.of), mine = r[ctx.user.uid];
+              return `<tr data-of="${esc(o.of)}" data-flux="${esc(f.key)}"><td><b>${esc(o.of)}</b></td><td>${esc(o.article)}</td><td class="n" title="${esc(o.source)}">${fmtQ(o.prevue)}</td><td><span class="chip err">OF non compté – À vérifier !</span></td>
+              <td class="l">${Object.entries(r).map(([u, x]) => `<div>${x.valide ? "✔" : "✎"} <b>${esc(x.auteurNom)}</b>${x.atelier ? " (" + L(x.atelier) + ")" : ""} : ${esc(x.texte)} <small class="muted">${x.valide ? "validée le " + esc(fmtDate(x.valideLe)) : "non validée · " + esc(fmtDate(x.date))}</small></div>`).join("") || '<span class="muted">—</span>'}</td>
+              ${peutRemarquer(f) ? `<td class="l" style="min-width:240px"><textarea data-rq="${esc(o.of)}" rows="2" style="width:100%" ${mine && mine.valide ? "disabled" : ""}>${esc(brouillons.has(o.of) ? brouillons.get(o.of) : mine ? mine.texte : "")}</textarea>
+                <div class="row" style="gap:6px">${mine && mine.valide ? '<button class="b" data-act="rq-mod">Modifier</button>' : '<button class="b" data-act="rq-save">Enregistrer</button><button class="b primary" data-act="rq-val">Valider</button>'}</div></td>` : ""}</tr>`; }).join("")}</tbody></table></div>` : `<div class="msg ok">Tous les OF en cours de ce flux ont été comptés dans au moins un de ses ateliers.</div>`}
+          <details style="margin-top:6px"><summary>OF comptés : ${fmtN(f.ofs.length - f.nonComptes.length)} — qté comptée et qté prévue</summary>
+            <div class="tbl-wrap" style="max-height:300px"><table class="t"><thead><tr><th>OF</th><th>Article</th><th class="n">Qté prévue</th><th class="n">Qté comptée</th><th class="n">Écart</th><th class="l">Compté dans</th></tr></thead><tbody>
+            ${f.ofs.filter(o => o.compte).map(o => `<tr><td>${esc(o.of)}</td><td>${esc(o.article)}</td><td class="n" title="${esc(o.source)}">${fmtQ(o.prevue)}</td><td class="n">${fmtQ(o.qte)}</td><td class="n">${fmtQ(Math.round((o.qte - o.prevue) * 1000) / 1000)}</td><td class="l">${o.ou.map(L).join(", ")}</td></tr>`).join("")}</tbody></table></div></details>`}
+      </details>`).join("") || `<div class="msg info">Aucun OF en cours de l'encours de charge ne passe par cet atelier.</div>`}`;
+    box.querySelectorAll("details.flux").forEach(d => d.addEventListener("toggle", () => { if (d.open) fluxOuverts.add(d.dataset.flux); else fluxOuverts.delete(d.dataset.flux); }));
+    if (!dejaVu) { box.querySelectorAll("details.flux[open]").forEach(d => fluxOuverts.add(d.dataset.flux)); dejaVu = true; }
+    box.querySelectorAll("textarea[data-rq]").forEach(t => t.addEventListener("input", () => brouillons.set(t.dataset.rq, t.value)));
+    const sauver = async (tr, valider) => {
+      const of = tr.dataset.of, key = tr.dataset.flux, t = tr.querySelector("textarea").value.trim(), avant = rq(of)[ctx.user.uid];
+      if (!t) return toast("Saisissez une remarque.", "warn");
+      const v = { of, flux: key, texte: t, auteur: ctx.user.uid, auteurNom: ctx.user.nom, atelier: AT, date: nowIso(), valide: !!valider };
+      if (valider) { v.valideLe = nowIso(); }
+      try { await Store.set(`${base}/remarquesFlux/${K(of)}/${ctx.user.uid}`, v); brouillons.delete(of);
+        await journal(ctx, "remarque", of, valider ? "remarque validée" : "remarque enregistrée", avant, v); toast(valider ? "Remarque validée." : "Remarque enregistrée.", "ok"); }
+      catch (e) { toast("Enregistrement impossible : " + e.message, "err", 7000); }
+    };
+    box.querySelectorAll("[data-act=rq-save]").forEach(b => b.onclick = () => sauver(b.closest("tr"), false));
+    box.querySelectorAll("[data-act=rq-val]").forEach(b => b.onclick = () => sauver(b.closest("tr"), true));
+    box.querySelectorAll("[data-act=rq-mod]").forEach(b => b.onclick = async () => {
+      const tr = b.closest("tr"), of = tr.dataset.of, avant = rq(of)[ctx.user.uid];
+      await Store.set(`${base}/remarquesFlux/${K(of)}/${ctx.user.uid}`, Object.assign({}, avant, { valide: false, valideLe: null, date: nowIso() }));
+      await journal(ctx, "remarque", of, "remarque rouverte pour modification", avant, null);
+    });
+    const q = s => box.querySelector(s);
+    if (q("#b-close")) q("#b-close").onclick = async () => {
+      if (!confirm("Terminer la saisie de l'atelier " + ctx.atelierLabel(AT) + " ? Ses fiches passeront en lecture seule. Le recoupement de chaque flux s'affichera quand tous ses ateliers auront terminé.")) return;
+      const v = Object.assign({}, cl || {}, { statut: "cloture", date: nowIso(), par: ctx.user.uid, parNom: ctx.user.nom });
+      try { await Store.set(`${base}/clotures/${K(AT)}`, v); await journal(ctx, "cloture", AT, "fin de saisie", cl, v); toast("Saisie de l'atelier terminée.", "ok"); } catch (e) { toast(e.message, "err", 7000); }
+    };
+    if (q("#b-reopen")) q("#b-reopen").onclick = async () => {
+      const motif = prompt("Motif de la réouverture (ex. écart à recompter) :"); if (!motif) return;
+      await Store.update(`${base}/clotures/${K(AT)}`, { statut: "ouvert", ["reouvertures/" + Store.key()]: { date: nowIso(), parNom: ctx.user.nom, motif } });
+      await journal(ctx, "cloture", AT, "réouverture", cl, { motif }); toast("Atelier rouvert.", "ok");
+    };
+    q("#b-miss-xlsx").onclick = async () => {
+      const out = [["Flux", "État du flux", "OF", "Article", "Qté prévue", "Calcul", "Qté comptée", "Écart", "Compté dans", "Statut", "Remarques"]];
+      for (const { f, ok } of fl) for (const o of f.ofs) out.push([f.ateliers.map(a => ctx.atelierLabel(a)).join(" → "), ok ? "Terminé" : "En cours", o.of, o.article, o.prevue, o.source, o.compte ? o.qte : "", o.compte ? Math.round((o.qte - o.prevue) * 1000) / 1000 : "", o.ou.map(a => ctx.atelierLabel(a)).join(", "),
+        o.compte ? "Compté" : ok ? "OF non compté – À vérifier !" : "Non compté (flux en cours)", Object.values(rq(o.of)).map(x => `${x.auteurNom} : ${x.texte}${x.valide ? " (validée)" : ""}`).join(" | ")]);
+      await XL.download(`Recoupement_flux_${AT}_${App.stamp()}`.replace(/[\\/:*?"<>| ]+/g, "_"), [{ name: "Recoupement par flux", rows: out }]);
+    };
+  }
+  // ✅ (sans encours de charge) OF attendus de l'atelier non comptés -> justification -> clôture
   function missingData() {
     const m = Ref.idx.ofByAtelier.get(AT) || new Map(), counted = new Map(), parAtelier = !!Ref.idx.charge;
     for (const l of Object.values(allLines)) if (!l.supprime && !l.sansOF && l.of && (!parAtelier || l.atelier === AT)) counted.set(Ref.norm(l.of), (counted.get(Ref.norm(l.of)) || 0) + (Ref.num(l.qte) || 0));
@@ -626,7 +717,7 @@
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
     if (editable()) await $("#save-button").onclick();
     justifs = await Store.get(base + "/justifs") || {};
-    box.classList.remove("hidden"); $("#prev-block").classList.add("hidden"); renderMissing();
+    box.classList.remove("hidden"); $("#prev-block").classList.add("hidden"); renderPanel();
     box.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 

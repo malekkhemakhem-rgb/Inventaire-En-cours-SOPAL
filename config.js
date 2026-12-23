@@ -6,7 +6,7 @@
                      Voir GUIDE.md avant de basculer.
    ===================================================================== */
 window.APP_CONFIG = {
-  VERSION: "2.9.7",
+  VERSION: "3.0.0",
   MODE: "firebase",
 
   // Projet Firebase (repris de la v1). Activer "Authentication > E-mail/Mot de passe"

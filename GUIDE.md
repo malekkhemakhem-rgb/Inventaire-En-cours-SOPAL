@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v2.9.7 : guide de mise en service
+# Inventaire des encours SOPAL — v3.0 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -74,17 +74,19 @@ Administration > Référentiels X3 > Importer, pour chacun des référentiels : 
 - La version GitHub ne contient aucune donnée intégrée : tant qu'un référentiel n'est pas importé, il est vide (la version de démonstration utilise encore les données de la v1 du 8 janvier 2026).
 - Le stock encours doit être figé à la date de l'inventaire : son import est bloqué une fois les comptages commencés, sauf confirmation explicite.
 
-## 3 ter. Encours de charge (YENC-CHARG) : OF attendus par atelier
+## 3 ter. Encours de charge (YENC-CHARG) : flux de fabrication et recoupement par flux
 
 Référentiels X3 > « Encours de charge (YENC-CHARG) » > Importer l'état X3 « Encours de charge » (colonnes N° Ordre, Article, SituationOF, Atl, N°Op, Post.P, Qté Prv., QtéRest). Seuls les OF « En cours » sont gardés.
 
-- Une ligne = une opération restante d'un OF. Les opérations se suivent de 5 en 5 (5, 10, 15…, réglable : PAS_OPERATIONS dans config.js). Une opération absente du fichier est soldée : les pièces sont à l'opération suivante.
-- Quantité présente à une opération = reste de l'opération − reste de l'opération précédente (0 avant la première opération ou après une opération soldée). Une quantité déclarée faite à une opération est forcément passée par les précédentes : le reste retenu à une opération est le plus petit reste de cette opération et des suivantes. Le total présent d'un OF est donc le reste de sa dernière opération.
-- Un OF est attendu dans chaque atelier où il a une quantité présente (un même OF peut être attendu dans plusieurs ateliers) ; il doit y être compté ou justifié : compter l'OF dans un atelier ne le valide plus dans les autres.
-- Terminer saisie affiche pour chaque OF manquant la quantité attendue dans l'atelier et les opérations / postes ; l'Excel ajoute la quantité comptée et l'écart.
+- **Flux d'un OF** : ateliers traversés par l'OF, dans l'ordre de ses opérations (ex. Polissage 1 → Chaine de traitement de Surface → Assemblage 1). Les opérations elles-mêmes ne servent plus au calcul. Les OF qui ont les mêmes ateliers forment un flux.
+- **Qté prévue d'un OF** (YListOFFerm) = qté consommée − qté réalisée. La consommation de chaque composant est ramenée en pièces de l'OF (consommée ÷ lien, lien = besoin ÷ qté prévue de l'OF) et le composant le plus avancé est retenu. Sans consommation : qté prévue − réalisée ; OF absent de YListOFFerm : reste de l'encours de charge.
+- **OF attendus d'un atelier** : tous les OF en cours dont le flux passe par l'atelier. Un OF est compté s'il est saisi dans **l'un** des ateliers de son flux : il n'est pas « manquant » parce qu'il n'est pas dans un atelier donné.
+- **Terminer saisie** : affiche, pour chaque flux de l'atelier, l'état de saisie de ses ateliers (Terminée / En cours / En attente) et l'état du flux, mis à jour en direct ; le bouton « Terminer la saisie de l'atelier » clôture l'atelier (lecture seule, réouverture par l'administrateur ou la planification).
+- **Recoupement d'un flux** : seulement quand **tous** les ateliers du flux ont terminé. Il liste les OF en cours du flux saisis dans aucun de ses ateliers, avec la remarque « OF non compté – À vérifier ! », et les OF comptés avec qté comptée, qté prévue et écart. Les OF de flux différents ne sont jamais mélangés.
+- **Remarques** : pour chaque OF non compté, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque, l'enregistre puis la valide ; « Modifier » rouvre une remarque validée. Auteur, atelier, dates de saisie et de validation sont gardés, et chaque action est tracée au journal. Toutes les remarques sont visibles par les superviseurs du flux et dans Suivi > Recoupement par flux de fabrication (avec export Excel).
 - Liste déroulante de l'OF : dans un atelier sans assemblage, seuls les OF dont l'article saisi est le produit sont proposés ; sont masqués les OF des produits finis dont il est composant (même connus seulement par le stock encours X3) et les OF attendus uniquement dans un atelier d'assemblage (13, 17…). Dans un atelier d'assemblage, tous restent proposés.
-- Liste déroulante de l'OF : quantité présente par atelier ; une saisie dans un atelier où l'OF n'a pas de quantité présente porte la remarque « OF attendu à l'atelier … ».
-- Sans cet import (ou après « Supprimer l'import »), les OF attendus restent ceux de YListOFFerm.
+- Liste déroulante de l'OF : flux et qté prévue de chaque OF ; une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) ».
+- Sans cet import (ou après « Supprimer l'import »), les OF attendus restent ceux de YListOFFerm, avec l'ancien fonctionnement de Terminer saisie (OF manquants de l'atelier à justifier).
 
 ## 3 bis. Saisie par l'administrateur
 

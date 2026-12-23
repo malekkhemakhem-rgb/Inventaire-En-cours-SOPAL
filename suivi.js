@@ -18,7 +18,7 @@
   const labC = at => { const a = ctx.ateliers.find(x => x.code === at); return a ? (a.libelle || a.code) : (at || "(non affecté)"); };   // graphiques : désignation seule
   const fname = s => s.replace(/[\\/:*?"<>| ]+/g, "_");
   const S1 = Charts.COL.s1, S2 = Charts.COL.s2, REST = Charts.COL.reste;
-  let lignes = {}, justifs = {}, clotures = {}, fiches = {};
+  let lignes = {}, justifs = {}, clotures = {}, fiches = {}, remarques = {};
   const closed = at => !!(clotures[K(at)] && clotures[K(at)].statut === "cloture");
 
   function ateliersList(cov) {
@@ -34,6 +34,9 @@
     const L = live();
     const T = { att: 0, c: 0, j: 0, r: 0 };
     ats.forEach(at => { const v = cov[at] || {}; T.att += v.attendus || 0; T.c += v.comptes || 0; T.j += v.justifies || 0; T.r += v.nbRestants || 0; });
+    // flux de fabrication : chaque OF compte une fois, même s'il est attendu dans plusieurs ateliers de son flux
+    const rec = Ref.recoupementFlux(lignes);
+    if (rec) { const vus = new Map(); for (const f of rec.values()) if (f.ateliers.some(vis)) f.ofs.forEach(o => vus.set(o.of, o.compte)); T.att = vus.size; T.c = [...vus.values()].filter(Boolean).length; T.j = 0; T.r = T.att - T.c; }
     const nbClos = ats.filter(closed).length, actifs = ats.filter(at => (cov[at] || {}).attendus || (cov[at] || {}).lignes);
     $("#kpis").innerHTML = [[fmtN(T.att), "OF attendus"], [fmtN(T.c), "OF comptés"], [fmtN(T.j), "OF justifiés"], [fmtN(T.r), "OF manquants"],
       [T.att ? fmtN((T.c + T.j) / T.att * 100, 1) + " %" : "—", "avancement"], [fmtN(L.length), "lignes saisies"], [`${nbClos} / ${actifs.length}`, "ateliers clôturés"]]
@@ -160,7 +163,37 @@
 
   // ---------- temps réel ----------
   let t = null;
-  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); computeCmp(); renderCmp(); }, 120); };
+  // ---------- recoupement par flux ----------
+  const etatAt = at => closed(at) ? "terminee" : Object.values(lignes).some(l => !l.supprime && l.atelier === at) ? "encours" : "attente";
+  const ETATS = { terminee: ["ok", "Terminée"], encours: ["warn", "En cours"], attente: ["", "En attente"] };
+  function fluxData() {
+    const rec = Ref.recoupementFlux(lignes); if (!rec) return null;
+    return [...rec.values()].filter(f => f.ateliers.some(vis)).map(f => {
+      const et = f.ateliers.map(etatAt), ok = et.every(e => e === "terminee");
+      const nVal = f.nonComptes.filter(o => Object.values(remarques[K(o.of)] || {}).some(r => r.valide)).length;
+      return { f, et, ok, nVal };
+    }).sort((a, b) => (b.ok - a.ok) || (b.f.nonComptes.length - a.f.nonComptes.length) || (b.f.ofs.length - a.f.ofs.length));
+  }
+  function renderFlux() {
+    const d = fluxData(); $("#bloc-flux").classList.toggle("hidden", !d); if (!d) return;
+    $("#tb-flux").innerHTML = d.map(({ f, et, ok, nVal }) => `<tr><td class="l"><b>${f.ateliers.map(a => esc(lab(a))).join(" → ")}</b></td>
+      <td class="l">${f.ateliers.map((a, i) => `<span class="chip ${ETATS[et[i]][0]}" title="${esc(lab(a))}">${esc(labC(a))} : ${ETATS[et[i]][1]}</span>`).join(" ")}</td>
+      <td class="n">${fmtN(f.ofs.length)}</td><td class="n">${fmtN(f.ofs.length - f.nonComptes.length)}</td>
+      <td class="n">${ok ? (f.nonComptes.length ? `<b style="color:var(--err)">${fmtN(f.nonComptes.length)}</b>` : "0") : '<span class="muted">—</span>'}</td>
+      <td class="n">${ok && f.nonComptes.length ? fmtN(nVal) + " / " + fmtN(f.nonComptes.length) : '<span class="muted">—</span>'}</td>
+      <td>${ok ? '<span class="chip ok">Disponible</span>' : '<span class="chip warn">En attente de fin de saisie</span>'}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Aucun flux.</td></tr>`;
+  }
+  $("#dl-flux").onclick = async () => {
+    const d = fluxData() || [], rows = [["Flux", "Ateliers terminés", "État du flux", "OF", "Article", "Qté prévue", "Calcul", "Qté comptée", "Compté dans", "Statut", "Remarques", "Validées par"]];
+    for (const { f, et, ok } of d) for (const o of f.ofs) {
+      const r = Object.values(remarques[K(o.of)] || {});
+      rows.push([f.ateliers.map(lab).join(" → "), et.filter(e => e === "terminee").length + "/" + f.ateliers.length, ok ? "Terminé" : "En cours", o.of, o.article, o.prevue, o.source, o.compte ? o.qte : "", o.ou.map(lab).join(", "),
+        o.compte ? "Compté" : ok ? "OF non compté – À vérifier !" : "Non compté (flux en cours)", r.map(x => `${x.auteurNom} : ${x.texte}`).join(" | "), r.filter(x => x.valide).map(x => `${x.auteurNom} (${fmtDate(x.valideLe)})`).join(", ")]);
+    }
+    await XL.download(fname(`Recoupement_flux_${App.stamp()}`), [{ name: "Recoupement par flux", rows }]);
+  };
+  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); renderFlux(); computeCmp(); renderCmp(); }, 120); };
+  Store.on(base + "/remarquesFlux", v => { remarques = v || {}; refresh(); });
   Store.on(base + "/lignes", v => { lignes = v || {}; refresh(); });
   Store.on(base + "/justifs", v => { justifs = v || {}; refresh(); });
   Store.on(base + "/clotures", v => { clotures = v || {}; refresh(); });

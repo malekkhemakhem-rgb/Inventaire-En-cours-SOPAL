@@ -70,6 +70,14 @@
           "$at": {
             ".write": "(auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && (root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin' || root.child('utilisateurs/' + auth.uid).child('role').val() === 'planification')) || (auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && root.child('campagnes/' + $c + '/meta/statut').val() === 'ouverte' && root.child('utilisateurs/' + auth.uid).child('role').val() === 'responsable' && root.child('utilisateurs/' + auth.uid).child('ateliers/' + $at).val() === true && newData.child('statut').val() === 'cloture')"
           }
+        },
+        "remarquesFlux": {
+          "$of": {
+            "$uid": {
+              ".write": "auth != null && root.child('utilisateurs/' + auth.uid).child('actif').val() === true && newData.exists() && (auth.uid === $uid || root.child('utilisateurs/' + auth.uid).child('role').val() === 'admin')",
+              ".validate": "newData.hasChildren(['texte', 'auteurNom', 'date'])"
+            }
+          }
         }
       }
     }
