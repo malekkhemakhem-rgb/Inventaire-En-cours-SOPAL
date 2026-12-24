@@ -392,6 +392,7 @@
         return `<tr data-k="${esc(k)}"><td><strong>${esc(a.code)}</strong>${a.aCompleter ? ' <span class="chip warn">à compléter</span>' : ""}</td>
         <td><input data-f="libelle" value="${esc(a.libelle)}"></td><td><input data-f="centres" value="${esc((a.centres && a.centres.length ? a.centres : [a.code]).join(", "))}" style="width:230px"></td><td><input data-f="site" value="${esc(a.site || "")}" style="width:80px">${a.siteAVerifier ? ' <span class="chip warn">à vérifier</span>' : ""}</td>
         <td>${esc(resp) || '<span class="muted">aucun</span>'}</td><td><input type="checkbox" data-f="actif" ${a.actif !== false ? "checked" : ""} style="min-height:0"></td>
+        <td><input type="checkbox" data-f="inventaire" ${(typeof a.inventaire === "boolean" ? a.inventaire : !a.aCompleter) ? "checked" : ""} style="min-height:0" title="Décoché : l'atelier est retiré des flux de fabrication et ne bloque pas le recoupement"></td>
         <td><input type="checkbox" data-f="assemblage" ${(typeof a.assemblage === "boolean" ? a.assemblage : (a.centres && a.centres.length ? a.centres : [a.code]).some(c => (APP_CONFIG.ATELIERS_ASSEMBLAGE || []).includes(c) || /ASS$/i.test(c))) ? "checked" : ""} style="min-height:0" title="Fenêtre des composants à la saisie d'un article PF"></td>
         <td><button class="btn small" data-a="save">Enregistrer</button></td></tr>`;
       }).join("");
@@ -403,7 +404,7 @@
       if (!centres.length) return toast("Indiquez au moins un N° de centre de charge.", "warn");
       const all = await Store.get("ateliers") || {}, conflit = centres.filter(c => Object.entries(all).some(([k2, a2]) => k2 !== k && a2.actif !== false && (a2.centres && a2.centres.length ? a2.centres : [a2.code]).includes(c)));
       if (conflit.length) return toast("Centre(s) déjà rattaché(s) à un autre atelier : " + conflit.join(", "), "warn", 7000);
-      const n = Object.assign({}, avant, { centres, libelle: $("[data-f=libelle]", tr).value.trim(), site: $("[data-f=site]", tr).value.trim().toUpperCase(), actif: $("[data-f=actif]", tr).checked, assemblage: $("[data-f=assemblage]", tr).checked, siteAVerifier: false, aCompleter: false });
+      const n = Object.assign({}, avant, { centres, libelle: $("[data-f=libelle]", tr).value.trim(), site: $("[data-f=site]", tr).value.trim().toUpperCase(), actif: $("[data-f=actif]", tr).checked, inventaire: $("[data-f=inventaire]", tr).checked, assemblage: $("[data-f=assemblage]", tr).checked, siteAVerifier: false, aCompleter: false });
       await Store.set("ateliers/" + k, n); await journal(ctx, "atelier", avant.code, "modification", avant, n); toast("Atelier enregistré.", "ok"); render();
     };
     $("#a-new").onsubmit = async ev => {
@@ -424,9 +425,9 @@
       const metas = {}; for (const t of Ref.ORDER) metas[t] = await Store.get("referentiels/" + t + "/meta");
       await Ref.loadInitial();
       $("#r-list").innerHTML = Ref.ORDER.map(t => { const m = metas[t], T = Ref.TYPES[t];
-        return `<tr><td><strong>${esc(T.label)}</strong></td><td>${esc(T.usage)}</td><td>${m ? `Import du ${fmtDate(m.dateImport)}<br><small class="muted">${esc(m.fichier)} — ${esc(m.auteurNom)}</small>` : t === "charge" ? '<span class="chip warn">Non importé</span><br><small class="muted">OF attendus pris de YListOFFerm</small>' : v1vide(t) ? '<span class="chip warn">Non importé</span>' : "Données intégrées de la v1"}</td>
-          <td>${m ? fmtDay(m.dateExtraction) : t === "charge" || v1vide(t) ? "" : '<span class="chip warn">inconnue</span>'}</td><td class="n">${m ? fmtN(m.nbLignes) : t === "charge" ? "—" : fmtN((REF_INITIAL[t] || REF_INITIAL.ofs).rows.length)}</td>
-          <td class="row" style="gap:6px"><button class="btn small primary" data-a="imp" data-t="${t}">Importer</button><button class="btn small" data-a="mod" data-t="${t}">Modèle Excel</button>${m ? `<button class="btn small" data-a="v1" data-t="${t}">${t === "charge" || v1vide(t) ? "Supprimer l'import" : "Revenir à la v1"}</button>` : ""}</td></tr>`; }).join("");
+        return `<tr><td><strong>${esc(T.label)}</strong></td><td>${esc(T.usage)}</td><td>${m ? `Import du ${fmtDate(m.dateImport)}<br><small class="muted">${esc(m.fichier)} — ${esc(m.auteurNom)}</small>` : t === "charge" || t === "gamme" ? `<span class="chip warn">Non importé</span><br><small class="muted">${t === "gamme" ? "Nécessaire au recoupement par flux" : "Facultatif"}</small>` : v1vide(t) ? '<span class="chip warn">Non importé</span>' : "Données intégrées de la v1"}</td>
+          <td>${m ? fmtDay(m.dateExtraction) : t === "charge" || t === "gamme" || v1vide(t) ? "" : '<span class="chip warn">inconnue</span>'}</td><td class="n">${m ? fmtN(m.nbLignes) : t === "charge" || t === "gamme" ? "—" : fmtN((REF_INITIAL[t] || REF_INITIAL.ofs).rows.length)}</td>
+          <td class="row" style="gap:6px"><button class="btn small primary" data-a="imp" data-t="${t}">Importer</button><button class="btn small" data-a="mod" data-t="${t}">Modèle Excel</button>${m ? `<button class="btn small" data-a="v1" data-t="${t}">${t === "charge" || t === "gamme" || v1vide(t) ? "Supprimer l'import" : "Revenir à la v1"}</button>` : ""}</td></tr>`; }).join("");
       const hist = Object.values(await Store.last("referentielsHistorique", 100) || {}).reverse();
       $("#r-hist").innerHTML = hist.map(x => `<tr><td>${fmtDate(x.dateImport)}</td><td>${esc((Ref.TYPES[x.type] || {}).label || x.type)}</td><td>${esc(x.fichier)}</td><td>${fmtDay(x.dateExtraction)}</td><td class="n">${fmtN(x.nbLignes)}</td><td class="n">${fmtN(x.nbRejets)}</td><td>${esc(x.auteurNom)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Aucun import.</td></tr>`;
     };
@@ -435,7 +436,7 @@
       const t = b.dataset.t, T = Ref.TYPES[t];
       if (b.dataset.a === "mod") return XL.download("Modele_" + T.label.replace(/\W+/g, "_"), [{ name: T.label, rows: [T.fields.map(f => f.label)] }]);
       if (b.dataset.a === "v1") {
-        if (!confirm(t === "charge" || v1vide(t) ? `Supprimer l'import « ${T.label} » ?` + (t === "charge" ? " Les OF attendus par atelier seront de nouveau pris de YListOFFerm." : "") : t === "charge" ? `Supprimer l'import « ${T.label} » ? Les OF attendus par atelier seront de nouveau pris de YListOFFerm.` : `Supprimer l'import « ${T.label} » et revenir aux données de la v1 ?`)) return;
+        if (!confirm(t === "charge" || t === "gamme" || v1vide(t) ? `Supprimer l'import « ${T.label} » ?` + (t === "charge" ? " Les OF attendus par atelier seront de nouveau pris de YListOFFerm." : "") : t === "charge" ? `Supprimer l'import « ${T.label} » ? Les OF attendus par atelier seront de nouveau pris de YListOFFerm.` : `Supprimer l'import « ${T.label} » et revenir aux données de la v1 ?`)) return;
         const m = await Store.get("referentiels/" + t + "/meta"); await Store.remove("referentiels/" + t); await journal(ctx, "referentiel", t, "retour aux données v1", m, null); render(); return;
       }
       curType = t; file = null;
@@ -447,8 +448,12 @@
       const fs = [...ev.target.files]; if (!fs.length) return;
       $("#r-map").innerHTML = `<p class="muted">Lecture ${fs.length > 1 ? "des " + fs.length + " fichiers" : "du fichier"}…</p>`;
       try { file = await XL.readMany(fs, { toutesFeuilles: true }); file.name = fs.length > 1 ? fs.length + " fichiers : " + fs.map(f => f.name).join(" + ") : fs[0].name; } catch (e) { $("#r-map").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
-      const T = Ref.TYPES[curType], map = Ref.guessMapping(curType, file.headers);
-      const opts = sel => `<option value="">— aucune —</option>` + file.headers.map((h, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc(h || "Colonne " + (i + 1))}</option>`).join("");
+      const T = Ref.TYPES[curType], map = Ref.guessMapping(curType, file.headers, file.rows);
+      // exemple de valeur de chaque colonne : utile quand les en-têtes ne sont pas au-dessus de leurs données (exports Crystal)
+      const ex = i => { const r = file.rows.find(r => r[i] !== "" && r[i] !== undefined && r[i] !== null); return r ? String(r[i]).slice(0, 24) : ""; };
+      const ncol = Math.max(file.headers.length, ...file.rows.slice(0, 50).map(r => r.length));
+      const lettre = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + i % 26);
+      const opts = sel => `<option value="">— aucune —</option>` + Array.from({ length: ncol }, (_, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc("Colonne " + lettre(i) + " · " + (String(file.headers[i] || "").replace(/\s+/g, " ").trim() || "—") + (ex(i) ? " — ex. " + ex(i) : ""))}</option>`).join("");
       const fe = file.feuilles || [], multi = fe.length > 1, fi = file.fichiers || [];
       const fichiersTxt = fi.length > 1 ? `<div class="msg info">${fi.length} fichiers mis bout à bout : ${fi.map(x => x.retenu ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.manquantes && x.manquantes.length ? ` <span class="chip warn">colonnes absentes : ${esc(x.manquantes.join(", "))}</span>` : ""}` : `${esc(x.nom)} ignoré (${esc(x.motif)})`).join(" · ")}. Les lignes identiques présentes dans plusieurs fichiers ne sont gardées qu'une fois.</div>` : "";
       const feuillesTxt = multi && fi.length <= 1 ? `<div class="msg info">${fe.length} feuilles dans le fichier : ${fe.map(x => x.retenue ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.suite ? " (suite sans en-têtes)" : ""}` : `${esc(x.nom)} ignorée (${esc(x.motif)})`).join(" · ")}.</div>` : "";
@@ -501,6 +506,18 @@
         ${ylSans !== null ? `<br>Comparaison avec YListOFFerm : ${fmtN(ylSans)} OF en cours de YListOFFerm n'ont plus d'opération restante (non attendus en atelier) ; ${fmtN(horsYl)} OF en cours ici n'y sont pas « En cours » (acceptés en saisie).` : ""}
         ${nouveaux.length ? `<br>Centres de charge rattachés à aucun atelier, ajoutés à l'import comme ateliers « à compléter » : ${esc(nouveaux.join(", "))}.` : ""}${exHtml}</div>`;
     }
+    // Résumé de la gamme : flux de fabrication par article
+    function gammeSummary() {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const dOf = v => typeof v === "number" ? (v > 1 ? new Date(Math.round((v - 25569) * 86400000)) : null) : null;
+      const g = new Map(); let perimees = 0;
+      for (const [a, op, at, fin] of built.rows) { const d = dOf(fin); if (d && d < today) { perimees++; continue; } if (!g.has(a)) g.set(a, []); g.get(a).push([Number(op) || 0, groupOf(String(at).trim())]); }
+      const flux = new Map();
+      for (const [a, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (!ats.includes(at)) ats.push(at); }); const k = ats.map(x => ctx.atelierLabel(x)).join(" → "); flux.set(k, (flux.get(k) || 0) + 1); }
+      const top = [...flux].sort((a, b) => b[1] - a[1]).slice(0, 8);
+      return `<div class="msg info"><b>${fmtN(g.size)}</b> articles, <b>${fmtN(flux.size)}</b> flux de fabrication distincts${perimees ? ` · ${fmtN(perimees)} lignes de gamme périmées écartées` : ""}. Article : colonne A, atelier : colonne F (code atelier). Un OF en cours prend le flux de son article ; un article absent de la gamme garde le seul centre de charge de l'OF.<br>
+        Flux les plus fréquents : ${top.map(([k, n]) => `${esc(k)} (${fmtN(n)})`).join(" · ")}</div>`;
+    }
     const groupOf = c => { for (const a of Object.values(ateliersDB)) if (a.actif !== false && (a.centres && a.centres.length ? a.centres : [a.code]).includes(c)) return a.code; return c; };
     // Ajoute les centres de charge inconnus comme ateliers ; complète le site X3 manquant
     async function syncAteliers() {
@@ -534,7 +551,7 @@
       const lock = started && curType === "encours";
       $("#r-prev").innerHTML = `<div class="tbl-wrap"><table class="t"><thead><tr>${T.fields.map(f => `<th>${esc(f.label)}</th>`).join("")}</tr></thead><tbody>${built.rows.slice(0, 5).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
         <p><strong>${fmtN(built.rows.length)}</strong> lignes valides, <strong>${fmtN(built.rejets.length)}</strong> rejetées.${built.rejets.length ? " Exemples : " + esc(built.rejets.slice(0, 5).map(r => ((file.fichiers && file.fichiers.length > 1) || (file.feuilles && file.feuilles.length > 1) ? "" : "ligne ") + r.ligne + " (" + r.motif + ")").join(" ; ")) : ""}</p>
-        ${curType === "ofencours" ? ofSummary() : curType === "charge" ? chargeSummary() : ""}
+        ${curType === "ofencours" ? ofSummary() : curType === "charge" ? chargeSummary() : curType === "gamme" ? gammeSummary() : ""}
         ${lock ? `<div class="msg warn">Les comptages ont commencé : le stock encours doit rester figé à la date de l'inventaire. <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="r-force" style="min-height:0"> Je confirme vouloir remplacer ce référentiel (réouverture explicite).</label></div>` : ""}
         <button class="btn primary" id="r-ok">Remplacer le référentiel par ces ${fmtN(built.rows.length)} lignes</button>`;
       $("#r-ok").onclick = async () => {

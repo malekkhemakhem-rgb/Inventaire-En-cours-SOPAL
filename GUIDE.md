@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v3.0 : guide de mise en service
+# Inventaire des encours SOPAL — v3.2.1 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -33,7 +33,7 @@ La version livrée pour GitHub est déjà réglée en `MODE: "firebase"` sur le 
 ### 2.2 GitHub Pages
 
 1. Sur github.com, créer un dépôt (ex. `inventaire-encours-sopal`). GitHub Pages gratuit demande un dépôt **public** (le code est visible, pas les données) ; un dépôt privé demande un abonnement GitHub payant.
-2. Dans le dépôt : Add file > Upload files > « choose your files » > sélectionner **tous les fichiers** du dossier du site (Ctrl+A, 21 fichiers : pages .html, scripts .js, style.css, logo.png, fond.jpg, database.rules.json, GUIDE.md, README.md), puis Commit changes. Le site n'a aucun sous-dossier : tous les fichiers sont au même niveau.
+2. Dans le dépôt : Add file > Upload files > « choose your files » > sélectionner **tous les fichiers** du dossier du site (Ctrl+A, 23 fichiers : pages .html, scripts .js, style.css, logo.png, fond.jpg, database.rules.json, GUIDE.md, README.md), puis Commit changes. Le site n'a aucun sous-dossier : tous les fichiers sont au même niveau.
 3. Settings > Pages > Build and deployment > Source : « Deploy from a branch », branche `main`, dossier `/ (root)` > Save. Après 1 à 2 minutes, le site est à l'adresse `https://<votre-compte>.github.io/inventaire-encours-sopal/`.
 4. **Immédiatement** après la mise en ligne, ouvrir l'adresse et faire l'initialisation (§1, étapes 2 à 4) : tant qu'elle n'est pas faite, la première personne connectée devient administrateur.
 5. Importer les référentiels X3 (§3), y compris les articles exclus (fichier `Articles_exclus_v1.xlsx` fourni si vous n'avez pas d'extraction plus récente).
@@ -60,13 +60,13 @@ Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt Git
 
 ## 3. Mettre à jour les données X3
 
-Administration > Référentiels X3 > Importer, pour chacun des référentiels : articles, OF en cours (état X3 YListOFFerm, qui fournit les liens article / OF et les composants), encours de charge (OF attendus par atelier), stock encours, articles exclus.
+Administration > Référentiels X3 > Importer, pour chacun des référentiels : articles, OF en cours (état X3 YListOFFerm : OF, composants, qtés consommées et réalisées), gamme de fabrication (flux des articles), stock encours, articles exclus.
 
 - Formats acceptés : Excel `.xls` (export X3 / Crystal) ou `.xlsx`, ou CSV (séparateur `;` ou `,`). Une ligne de titre au-dessus des en-têtes est ignorée.
 - Plusieurs fichiers peuvent être choisis en une fois (Ctrl+clic dans la fenêtre de choix, par exemple l'encours de charge extrait en plusieurs fois) : leurs lignes sont mises bout à bout, les colonnes des fichiers suivants sont recalées sur les en-têtes du premier, et une ligne identique présente dans deux fichiers n'est gardée qu'une fois. L'import remplace tout le référentiel : choisir tous les fichiers ensemble.
 - Toutes les feuilles du classeur sont lues et mises bout à bout : une feuille qui reprend les mêmes en-têtes (même dans un autre ordre) ou une feuille de suite sans en-têtes est ajoutée ; une feuille vide ou aux en-têtes différents est ignorée. L'écran d'import indique, feuille par feuille, le nombre de lignes retenues, et les lignes rejetées sont désignées par « feuille + ligne ».
 - YListOFFerm : toutes les lignes sont importées, et la situation (colonne Flag Suivi) décide de l'usage :
-  - « En cours » : OF proposés dans la liste déroulante de la colonne OF, comptés comme OF attendus des ateliers, composants de la fenêtre d'assemblage ;
+  - « En cours » : OF proposés dans la liste déroulante de la colonne OF, comptés comme OF attendus des ateliers, composants de la fenêtre des composants ;
   - « Soldé », « Prix de revient calculé » : OF absents de la liste mais acceptés si le superviseur les tape ; la ligne est enregistrée avec la remarque « OF soldé » ou « OF clos » (libellés modifiables dans config.js, REMARQUES_SITUATION_OF), filtrable dans Suivi > Alertes ;
   - « En attente », « Edité » (et toute autre situation) ou OF absent de YListOFFerm : remarque « OF inexistant » puis la ligne est supprimée automatiquement (une ligne déjà enregistrée est supprimée et l'opération est tracée au journal).
 - Les OF d'un centre de charge sont rattachés à l'atelier qui le regroupe ; les centres rattachés à aucun atelier sont ajoutés comme ateliers « à compléter » (à ajouter au N° d'un atelier existant, ou à désactiver pour les masquer du Suivi).
@@ -74,19 +74,34 @@ Administration > Référentiels X3 > Importer, pour chacun des référentiels : 
 - La version GitHub ne contient aucune donnée intégrée : tant qu'un référentiel n'est pas importé, il est vide (la version de démonstration utilise encore les données de la v1 du 8 janvier 2026).
 - Le stock encours doit être figé à la date de l'inventaire : son import est bloqué une fois les comptages commencés, sauf confirmation explicite.
 
-## 3 ter. Encours de charge (YENC-CHARG) : flux de fabrication et recoupement par flux
+## 3 ter. Flux de fabrication (gamme GAMMEFAB) et recoupement par flux
 
-Référentiels X3 > « Encours de charge (YENC-CHARG) » > Importer l'état X3 « Encours de charge » (colonnes N° Ordre, Article, SituationOF, Atl, N°Op, Post.P, Qté Prv., QtéRest). Seuls les OF « En cours » sont gardés.
+Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 de la gamme de fabrication (XGAMMEFAB). Colonnes utilisées : **article = colonne A**, **atelier = colonne F** (code atelier), n° d'opération (colonne E, pour l'ordre des ateliers) et date de fin de validité (colonne C) ; dans cet export les en-têtes ne sont pas au-dessus de leurs données, l'écran d'import affiche donc la lettre et un exemple de valeur de chaque colonne pour vérifier.
 
-- **Flux d'un OF** : ateliers traversés par l'OF, dans l'ordre de ses opérations (ex. Polissage 1 → Chaine de traitement de Surface → Assemblage 1). Les opérations elles-mêmes ne servent plus au calcul. Les OF qui ont les mêmes ateliers forment un flux.
-- **Qté prévue d'un OF** (YListOFFerm) = qté consommée − qté réalisée. La consommation de chaque composant est ramenée en pièces de l'OF (consommée ÷ lien, lien = besoin ÷ qté prévue de l'OF) et le composant le plus avancé est retenu. Sans consommation : qté prévue − réalisée ; OF absent de YListOFFerm : reste de l'encours de charge.
-- **OF attendus d'un atelier** : tous les OF en cours dont le flux passe par l'atelier. Un OF est compté s'il est saisi dans **l'un** des ateliers de son flux : il n'est pas « manquant » parce qu'il n'est pas dans un atelier donné.
-- **Terminer saisie** : affiche, pour chaque flux de l'atelier, l'état de saisie de ses ateliers (Terminée / En cours / En attente) et l'état du flux, mis à jour en direct ; le bouton « Terminer la saisie de l'atelier » clôture l'atelier (lecture seule, réouverture par l'administrateur ou la planification).
-- **Recoupement d'un flux** : seulement quand **tous** les ateliers du flux ont terminé. Il liste les OF en cours du flux saisis dans aucun de ses ateliers, avec la remarque « OF non compté – À vérifier ! », et les OF comptés avec qté comptée, qté prévue et écart. Les OF de flux différents ne sont jamais mélangés.
-- **Remarques** : pour chaque OF non compté, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque, l'enregistre puis la valide ; « Modifier » rouvre une remarque validée. Auteur, atelier, dates de saisie et de validation sont gardés, et chaque action est tracée au journal. Toutes les remarques sont visibles par les superviseurs du flux et dans Suivi > Recoupement par flux de fabrication (avec export Excel).
+- **Flux d'un article** : ateliers de sa gamme, dans l'ordre des opérations (ex. Polissage 1 → Chaine de traitement de Surface). Les lignes de gamme dont la date de fin de validité est passée sont écartées. Un OF prend le flux de son article ; un article absent de la gamme garde le seul centre de charge de l'OF (YListOFFerm). Les flux viennent uniquement de la gamme.
+- **Ateliers non concernés par l'inventaire** : Administration > Ateliers, case « Concerné par l'inventaire ». Un atelier décoché (ou désactivé) est retiré de tous les flux : il n'est ni attendu, ni bloquant pour le recoupement (ex. TRGR → Estempage (03) → Usinage 1 (05) devient Estempage (03) si 05 est décoché). Un OF dont aucun atelier du flux n'est concerné n'est plus à recouper. Par défaut, les ateliers créés par le fichier des utilisateurs sont concernés ; les centres de charge sans atelier (TRGR, S/T…) et les ateliers ajoutés automatiquement « à compléter » ne le sont pas, tant que la case n'est pas cochée. La page Recoupement rappelle la liste des ateliers retirés.
+- **OF à recouper** : OF en cours de YListOFFerm dont la **qté prévue** est positive. Qté prévue = qté consommée − qté réalisée : la consommation de chaque composant est ramenée en pièces de l'OF (consommée ÷ lien, lien = besoin ÷ qté prévue de l'OF) et le composant le plus avancé est retenu. Un OF fini (consommé = réalisé) ou pas encore lancé (rien de consommé) n'est pas attendu.
+- **OF compté** : saisi dans l'un des ateliers de son flux. Il n'est pas « manquant » parce qu'il n'est pas dans un atelier donné ; les OF de flux différents ne sont jamais mélangés.
+- **Terminer saisie** (fiche d'inventaire) : après confirmation, l'atelier est clôturé (fiches en lecture seule) et la page **Recoupement** s'ouvre. La fiche reste consultable (lien « Fiche d'inventaire (consultation) » et menu). Réouverture par l'administrateur ou la planification.
+- **Page Recoupement** (menu « Recoupement ») : un seul tableau regroupe tous les flux de l'atelier choisi (« Tous les ateliers » pour l'administration et la planification). Colonnes : Article, Flux, OF, Remarque, Remarques des superviseurs (saisie, bouton Enregistrer et remarques des autres superviseurs dans la même colonne).
+  - Rien n'est calculé pour un flux tant que **tous** ses ateliers concernés n'ont pas terminé : le flux occupe une ligne grisée en bas du tableau, avec l'état de chaque atelier. La page se met à jour en direct.
+  - « OF non compté – À vérifier ! » : OF attendu, saisi dans aucun atelier de son flux.
+  - « Dépassement » : pour le même article et le même OF, le **cumul** des quantités saisies dans tous les ateliers dépasse la qté prévue. La quantité totale et la quantité de chaque atelier du flux sont affichées ; une saisie faite dans un atelier hors du flux est ajoutée au total et signalée « (hors flux) ». Un OF en cours sans qté prévue (consommé = réalisé) mais saisi est aussi un dépassement.
+  - Les écarts en moins ne sont pas dans le tableau : ils figurent dans l'export Excel, feuille « Détail tous les OF ».
+  - Filtres : article ou OF, type de remarque, flux, lignes sans remarque.
+- **Remarques** : désactivées tant que le flux n'est pas terminé. Ensuite, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque et clique sur Enregistrer. Elle est gardée avec son nom, son atelier et la date, visible par tous sur la ligne ; enregistrer à nouveau remplace sa propre remarque, l'ancienne version restant au journal. Si un atelier est rouvert, le flux repasse en attente et les remarques déjà enregistrées sont conservées.
+- L'encours de charge (YENC-CHARG) n'est plus utilisé et a été retiré des référentiels.
+## 3 quater. Saisie : liste des OF, composants, dépassements
+
+- **Liste déroulante de l'OF** : seuls les numéros d'OF sont affichés (ni quantité prévue, ni reste, ni flux).
+- **Article parent** (article dont l'OF a des composants dans YListOFFerm) : dans tous les ateliers, le choix de l'OF ouvre automatiquement la fenêtre des composants (bouton « 🧩 Composants de l'OF » pour la rouvrir). Colonnes : Composant, Désignation, Qté présente dans l'atelier, Écart, Unité, Retirer. Aucune quantité de l'OF n'est affichée.
+- **Dépassement** : si la quantité saisie (cumul de toutes les fiches pour le même article et le même OF) dépasse la quantité prévue — qté consommée − qté réalisée pour l'article de l'OF, qté consommée − qté réalisée × lien pour un composant — « Dépassement sur OF » s'affiche en rouge (dans la remarque de la ligne, ou dans la colonne Écart de la fenêtre des composants). Le détail des quantités n'est pas affiché et le commentaire n'est pas obligatoire ; la ligne s'enregistre normalement.
+- **Mes saisies précédentes** : affiche directement toutes les lignes saisies (toutes fiches confondues, les plus récentes en premier), avec poste, lot, emplacement, article, OF, quantité, remarque et commentaire ; un champ filtre la liste, et « Ouvrir la fiche » rouvre la fiche d'une ligne pour la modifier.
+- Le contrôle final des dépassements se fait sur la page **Recoupement**, sur le cumul de tous les ateliers.
+
 - Liste déroulante de l'OF : dans un atelier sans assemblage, seuls les OF dont l'article saisi est le produit sont proposés ; sont masqués les OF des produits finis dont il est composant (même connus seulement par le stock encours X3) et les OF attendus uniquement dans un atelier d'assemblage (13, 17…). Dans un atelier d'assemblage, tous restent proposés.
-- Liste déroulante de l'OF : flux et qté prévue de chaque OF ; une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) ».
-- Sans cet import (ou après « Supprimer l'import »), les OF attendus restent ceux de YListOFFerm, avec l'ancien fonctionnement de Terminer saisie (OF manquants de l'atelier à justifier).
+- Liste déroulante de l'OF : flux et qté prévue de chaque OF ; une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) » ; un OF sans qté prévue porte « OF sans quantité prévue ».
+- Sans gamme, les OF attendus restent ceux de YListOFFerm, avec l'ancien fonctionnement de Terminer saisie (OF manquants de l'atelier à justifier).
 
 ## 3 bis. Saisie par l'administrateur
 
@@ -105,6 +120,7 @@ L'administrateur peut saisir pour le compte de n'importe quel atelier : Fiche d'
 | --- | --- |
 | `index.html` | Connexion, initialisation, changement de mot de passe |
 | `inventaire.html`, `inventaire.js` | Fiche d'inventaire (format v1) : saisie contrôlée, composants sans OF, Enregistrer, Terminer saisie (OF manquants, justification, clôture), Mes saisies précédentes, impression, Excel |
+| `recoupement.html`, `recoupement.js` | Recoupement centralisé : tableau unique des OF non comptés et des dépassements (cumul des ateliers du flux), remarques des superviseurs |
 | `suivi.html`, `suivi.js` | Suivi (format v1) : lignes par atelier, OF prévus vs saisis, OF manquants, composants sans OF, fichiers par atelier, comparaison physique / informatique, détails de saisie, alertes |
 | `admin.html`, `admin.js` | Campagnes, utilisateurs, ateliers, imports X3, journal |
 | `config.js` | Mode, projet Firebase, seuils paramétrables |

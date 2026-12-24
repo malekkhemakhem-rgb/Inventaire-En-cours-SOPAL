@@ -119,7 +119,7 @@
     const notes = [];
     if (show) {
       for (const [k, m] of Object.entries(res.errors)) if (r.inp[k] && showErr(k) && !(k === "article" && m === "Code inconnu")) notes.push(`<span class="e">${esc(m)}</span>`);
-      for (const a of res.alerts) notes.push(`<span class="a">${esc(a.msg)}</span>`);
+      for (const a of res.alerts) notes.push(`<span class="${a.code === "RG06" ? "dep" : "a"}">${esc(a.msg)}</span>`);
       if (r.saved && r.saved.parent) notes.push(`<span class="i">Composant de ${esc(r.saved.parent)}</span>`);
       if (r.pfEntry && !r.id && !v.qte) notes.push(`<span class="i">Composants enregistrés. Saisir la quantité du PF s'il est présent, sinon laisser vide.</span>`);
       if (compEligible(r) && !res.errors.of && !res.errors.article) notes.push(`<button class="b" data-act="comp" tabindex="-1" style="padding:2px 8px;font-size:12px;margin-top:2px">🧩 Composants de l'OF (${Ref.idx.comp.get(vals(r).of).size})</button>`);
@@ -306,7 +306,7 @@
   // les composants présents dans son atelier, comptés sur le même OF.
   const compKey = r => { const v = vals(r); return v.article + "|" + v.of; };
   function compEligible(r) {
-    if (r.sansOF || !AT || !App.isAssemblage(ctx, AT)) return false;
+    if (r.sansOF || !AT) return false;   // tout atelier : un article parent ouvre la fenêtre de ses composants
     const v = vals(r);
     return !!(v.article && v.of && Ref.idx.comp && Ref.idx.comp.get(v.of) && Ref.idx.ofKey.has(v.article + "|" + v.of));
   }
@@ -323,21 +323,17 @@
     dlg.innerHTML = `<h3 style="margin:0 0 4px;color:var(--navy)">🧩 Composants de l'OF ${esc(O)}</h3>
       <div>Article PF <b>${esc(A)}</b> — ${esc((Ref.idx.art.get(A) || {}).d || "")} · atelier <b>${esc(ctx.atelierLabel(AT))}</b></div>
       <div class="kpis-dlg">
-        <span>Qté prévue <b>${oi.qte != null ? fmtQ(oi.qte) : "—"}</b></span><span>Qté réalisée <b>${oi.realise != null ? fmtQ(oi.realise) : "—"}</b></span>
-        <span>Qté restante de l'OF <b style="color:var(--navy)">${oi.restante != null ? fmtQ(oi.restante) : "—"}</b></span>
         <span>Lot <b>${esc(v.lot || "—")}</b> · Emplacement <b>${esc(v.emplacement || "—")}</b></span></div>
       <p class="muted" style="margin:6px 0">Indiquez la quantité de chaque composant présent dans votre atelier pour cet OF. Laissez vide les composants absents.</p>
-      <div class="tbl-wrap" style="max-height:52vh"><table class="t"><thead><tr><th class="l">Composant</th><th class="l">Désignation</th><th class="n">Qté consommée<br><small>sortie sur l'OF</small></th><th class="n">Qté réalisée<br><small>× lien</small></th><th class="n">Qté attendue<br>dans l'atelier</th><th class="n">Déjà compté<br><small>autres fiches</small></th><th>Qté présente<br>dans l'atelier</th><th class="n">Écart</th><th>Unité</th>${ro ? "" : "<th>Retirer</th>"}</tr></thead><tbody>
+      <div class="tbl-wrap" style="max-height:52vh"><table class="t"><thead><tr><th class="l">Composant</th><th class="l">Désignation</th><th>Qté présente<br>dans l'atelier</th><th class="n">Écart</th><th>Unité</th>${ro ? "" : "<th>Retirer</th>"}</tr></thead><tbody>
       ${comps.map(c => { const ex = mine.find(([, l]) => Ref.norm(l.article) === c.C), att = r3(c.attendu), au = autres(c.C);
-        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}" data-att="${att}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
-          <td class="n">${fmtQ(c.consommee)}</td><td class="n" title="Qté réalisée ${fmtQ(oi.realise || 0)} × lien ${fmtQ(r3(c.lien))}">${fmtQ(r3(c.realiseLien))}</td>
-          <td class="n"><b style="color:${att < 0 ? "var(--err)" : "var(--navy)"}" title="${att < 0 ? "Consommé inférieur au réalisé × lien : sortie de composant manquante" : "Consommée − réalisée × lien"}">${fmtQ(att)}</b></td><td class="n">${au ? fmtQ(au) : ""}</td>
-          <td>${Ref.idx.excl && Ref.idx.excl.has(c.C) && !ex ? `<span class="muted" title="Article exclu de l'inventaire">Exclu : ${esc(Ref.idx.excl.get(c.C))}</span><input data-k="q" type="hidden" value="">` : `<input data-k="q" inputmode="decimal" style="width:90px;text-align:right" value="${ex ? esc(ex[1].qte) : ""}" ${ro || !c.d ? "disabled" : ""}>`}<div class="cmsg"></div></td><td class="n ecart"></td>
+        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}" data-att="${Math.max(0, att) - au}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
+          <td>${Ref.idx.excl && Ref.idx.excl.has(c.C) && !ex ? `<span class="muted" title="Article exclu de l'inventaire">Exclu : ${esc(Ref.idx.excl.get(c.C))}</span><input data-k="q" type="hidden" value="">` : `<input data-k="q" inputmode="decimal" style="width:90px;text-align:right" value="${ex ? esc(ex[1].qte) : ""}" ${ro || !c.d ? "disabled" : ""}>`}<div class="cmsg"></div></td><td class="ecart"></td>
           <td><select data-k="u" ${ro ? "disabled" : ""}>${uopt(ex ? ex[1].unite : (CFG.UNITES.includes(c.u) ? c.u : "UN"))}</select></td>
           ${ro ? "" : `<td><button class="delete-button" data-act="rm" title="Retirer ce composant de la liste${ex ? " (sa ligne sera supprimée de la fiche)" : ""}">🗑️</button></td>`}</tr>`; }).join("")}
       </tbody></table></div>
       <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px">
-        ${ro ? "" : `<button class="b" id="comp-att" title="Remplit les quantités vides avec la quantité attendue (si elle est positive)">Reprendre les quantités attendues</button><span class="spacer"></span><button class="b primary" id="comp-ok">Enregistrer les composants</button>`}<button class="b" id="comp-close">Fermer</button></div>`;
+        ${ro ? "" : `<button class="b primary" id="comp-ok">Enregistrer les composants</button>`}<button class="b" id="comp-close">Fermer</button></div>`;
     const checkQ = tr => {
       $(".ecart", tr).textContent = "";
       if (tr.dataset.removed === "1") { $(".cmsg", tr).innerHTML = tr.dataset.id ? '<span class="a">Ligne supprimée de la fiche à l\'enregistrement</span>' : ""; return true; }
@@ -346,7 +342,7 @@
       if (raw) {
         if (q === null || !/^\s*\d+([.,]\d+)?\s*$/.test(raw)) err = "Nombre attendu"; else if (q <= 0) err = "Doit être positif";
         else if (!Number.isInteger(q) && !CFG.UNITES_DECIMALES.includes(u)) err = "Décimales en " + CFG.UNITES_DECIMALES.join(", ") + " seulement";
-        else { const e = Math.round((q - att) * 1000) / 1000, ec = $(".ecart", tr); ec.textContent = (e > 0 ? "+" : "") + fmtQ(e); ec.style.color = e === 0 ? "var(--ok)" : "#b35900"; }
+        else if (q > att + 1e-6) $(".ecart", tr).innerHTML = '<span class="dep">Dépassement sur OF</span>';
       }
       i.classList.toggle("error", !!err); m.innerHTML = err ? `<span class="e">${err}</span>` : warn ? `<span class="a">${warn}</span>` : "";
       return !err;
@@ -364,10 +360,6 @@
     $$("tbody tr", dlg).forEach(tr => { $("input[data-k=q]", tr).addEventListener("input", () => checkQ(tr)); $("select[data-k=u]", tr).addEventListener("change", () => checkQ(tr)); checkQ(tr);
       $("input[data-k=q]", tr).addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); const all = $$("input[data-k=q]:not([disabled])", dlg); const n = all[all.indexOf(ev.target) + 1]; if (n) n.focus(); else $("#comp-ok").focus(); } }); });
     $("#comp-close").onclick = () => dlg.close();
-    if ($("#comp-att")) $("#comp-att").onclick = () => $$("tbody tr", dlg).forEach(tr => { const i = $("input[data-k=q]", tr), att = +tr.dataset.att;
-      if (tr.dataset.removed !== "1" && i.type !== "hidden" && !i.disabled && !i.value.trim() && att > 0) {
-        const dec = CFG.UNITES_DECIMALES.includes($("select[data-k=u]", tr).value), v = dec ? att : Math.round(att);
-        if (v > 0) { i.value = String(v).replace(".", ","); checkQ(tr); } } });
     if ($("#comp-ok")) $("#comp-ok").onclick = () => saveComp(r, dlg, checkQ);
     dlg.showModal();
     const first = $("input[data-k=q]:not([disabled])", dlg); if (first) first.focus();
@@ -464,7 +456,7 @@
       : `Aucun OF en cours connu pour <b>${esc(A)}</b> : utilisez « Composants sans OF ».`;
     const headM = head + masques;
     const exact = list.findIndex(x => x.of === f);
-    openDD(r, "of", list.map(x => ({ v: x.of, html: `<b>${esc(x.of)}</b> <span class="dd-m">${x.atelier ? "· atelier " + esc(x.atelier) : ""}${x.qteOF !== null ? " · qté OF " + fmtQ(x.qteOF) : ""}${x.restante !== null && x.restante !== undefined ? " · reste OF " + fmtQ(x.restante) : ""}${x.parent ? " · composant de " + esc(x.parent) : ""}${x.attenduAtelier !== null && x.attenduAtelier !== undefined ? " · attendu atelier " + fmtQ(Math.round(x.attenduAtelier * 1000) / 1000) : ""}${x.stock !== null ? " · encours X3 " + fmtQ(x.stock) : ""}${x.flux ? " · flux " + x.flux.ateliers.map(a => esc(ctx.atelierLabel(a))).join(" → ") + " · prévu " + fmtQ(Math.round(x.flux.prevue * 1000) / 1000) : ""}</span>${Ref.idx.comp && Ref.idx.comp.get(x.of) && !x.parent ? ` <span class="chip info">${Ref.idx.comp.get(x.of).size} compo.</span>` : ""}${x.atelier === AT ? ' <span class="chip ok">cet atelier</span>' : ""}` })), headM, exact >= 0 ? exact : (f ? -1 : 0));
+    openDD(r, "of", list.map(x => ({ v: x.of, html: `<b>${esc(x.of)}</b>` })), headM, exact >= 0 ? exact : (f ? -1 : 0));
   }
   window.addEventListener("scroll", ev => { if (!dd || !dd.el.contains(ev.target)) closeDD(); }, true);
 
@@ -534,8 +526,6 @@
   });
   Store.on(base + "/clotures", v => { const was = isClosed(AT); clotures = v || {}; if (was !== isClosed(AT)) { etat(); render(); } if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   let justifs = {};
-  let remarques = {};
-  Store.on(base + "/remarquesFlux", v => { remarques = v || {}; if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   Store.on(base + "/justifs", v => { justifs = v || {}; if (!$("#of-missing-block").classList.contains("hidden")) renderPanel(); });
   window.addEventListener("beforeunload", ev => { if (rows.some(r => r.saving || (r.dirty && !(!r.id && isEmpty(r))))) { ev.preventDefault(); ev.returnValue = ""; } });
 
@@ -555,94 +545,9 @@
   };
 
   // ✅ Terminer saisie
-  //  - encours de charge importé : fin de saisie de l'atelier + recoupement par flux de fabrication (renderFlux)
+  //  - flux de fabrication connus (gamme ou encours de charge) : l'atelier est clôturé et la page de recoupement s'ouvre
   //  - sinon : OF attendus de l'atelier non comptés -> justification -> clôture (renderMissing)
-  const renderPanel = () => Ref.idx.flux ? renderFlux() : renderMissing();
-  const fluxOuverts = new Set(), brouillons = new Map(); let dejaVu = false;
-  function etatAtelier(a) {
-    if (isClosed(a)) return "terminee";
-    return Object.values(allLines).some(l => !l.supprime && l.atelier === a) ? "encours" : "attente";
-  }
-  const ETATS = { terminee: ["ok", "Terminée"], encours: ["warn", "En cours"], attente: ["", "En attente"] };
-  const chipEtat = e => `<span class="chip ${ETATS[e][0]}">${ETATS[e][1]}</span>`;
-  const peutRemarquer = f => ctx.user.role === "admin" || f.ateliers.some(a => App.can.saisir(ctx, a));
-  function renderFlux() {
-    const box = $("#of-missing-block");
-    if (!AT) { box.innerHTML = `<div class="msg warn">Choisissez d'abord l'atelier.</div>`; return; }
-    // garder ce qui est en cours de frappe et les flux ouverts
-    box.querySelectorAll("textarea[data-rq]").forEach(t => brouillons.set(t.dataset.rq, t.value));
-    const rec = Ref.recoupementFlux(allLines), keys = (Ref.idx.fluxByAtelier.get(AT) || []).filter(k => rec.has(k));
-    const cl = clotures[K(AT)], closed = isClosed(AT);
-    const L = a => esc(ctx.atelierLabel(a));
-    const fl = keys.map(k => { const f = rec.get(k), et = f.ateliers.map(etatAtelier), ok = et.every(e => e === "terminee"); return { f, et, ok, nTerm: et.filter(e => e === "terminee").length }; })
-      .sort((a, b) => (b.ok - a.ok) || (b.f.nonComptes.length - a.f.nonComptes.length) || (b.f.ofs.length - a.f.ofs.length));
-    const tot = fl.reduce((s, x) => s + x.f.ofs.length, 0), cpt = fl.reduce((s, x) => s + x.f.ofs.filter(o => o.compte).length, 0);
-    const nc = fl.filter(x => x.ok).reduce((s, x) => s + x.f.nonComptes.length, 0);
-    const rq = of => remarques[K(of)] || {};
-    box.innerHTML = `<h4>✅ Terminer la saisie — atelier ${L(AT)}</h4>
-      <div style="font-size:15px;margin-bottom:8px">État de l'atelier : ${chipEtat(etatAtelier(AT))}${closed ? ` <small class="muted">le ${esc(fmtDate(cl.date))} par ${esc(cl.parNom)}</small>` : ""}
-        · <b>${fmtN(fl.length)}</b> flux · <b>${fmtN(tot)}</b> OF en cours dans ces flux · <b>${fmtN(cpt)}</b> comptés dans leur flux
-        ${nc ? ` · <b style="color:var(--err)">${fmtN(nc)} OF non comptés à vérifier</b>` : ""}</div>
-      <p class="muted" style="margin:4px 0 8px">Un OF est compté s'il est saisi dans l'un des ateliers de son flux. Le recoupement d'un flux s'affiche quand <b>tous</b> ses ateliers ont terminé leur saisie.</p>
-      <div style="text-align:center;margin:8px 0 12px">
-        ${!closed && App.can.justifier(ctx, AT) ? `<button class="b primary" id="b-close">🔒 Terminer la saisie de l'atelier</button>` : ""}
-        ${closed && App.can.rouvrir(ctx) ? `<button class="b" id="b-reopen">🔓 Rouvrir l'atelier</button>` : ""}
-        <button class="b" id="b-miss-xlsx">📥 Télécharger Excel</button>
-      </div>
-      ${fl.map(({ f, et, ok, nTerm }) => `<details class="flux" data-flux="${esc(f.key)}" ${fluxOuverts.has(f.key) || (!dejaVu && ok && f.nonComptes.length) ? "open" : ""} style="border:1px solid var(--line,#d6dbe1);border-radius:8px;padding:6px 10px;margin:6px 0">
-        <summary style="cursor:pointer"><b>${f.ateliers.map(L).join(" → ")}</b> · ${fmtN(f.ofs.length)} OF ·
-          ${ok ? (f.nonComptes.length ? `<span class="chip err">${fmtN(f.nonComptes.length)} OF non compté(s)</span>` : '<span class="chip ok">Recoupement : tous les OF comptés</span>') : `<span class="chip warn">${nTerm}/${f.ateliers.length} ateliers terminés</span>`}</summary>
-        <table class="t" style="margin:8px 0;width:auto"><thead><tr><th class="l">Atelier</th><th>État de saisie</th></tr></thead><tbody>
-          ${f.ateliers.map((a, i) => `<tr><td class="l">${L(a)}${a === AT ? " <small class=\"muted\">(cet atelier)</small>" : ""}</td><td>${chipEtat(et[i])}${et[i] === "terminee" && clotures[K(a)] ? ` <small class="muted">${esc(fmtDate(clotures[K(a)].date))}</small>` : ""}</td></tr>`).join("")}
-          <tr><td class="l"><b>État du flux</b></td><td>${ok ? '<span class="chip ok">Terminé</span>' : '<span class="chip warn">En cours</span>'}</td></tr></tbody></table>
-        ${!ok ? `<div class="msg info">Recoupement disponible quand tous les ateliers du flux auront terminé leur saisie. En attente de : ${f.ateliers.filter((a, i) => et[i] !== "terminee").map(L).join(", ")}.</div>`
-        : `${f.nonComptes.length ? `<div class="tbl-wrap" style="max-height:420px"><table class="t"><thead><tr><th>OF</th><th>Article</th><th class="n">Qté prévue</th><th>Remarque</th><th class="l">Remarques des superviseurs</th>${peutRemarquer(f) ? "<th class=\"l\">Ma remarque</th>" : ""}</tr></thead><tbody>
-            ${f.nonComptes.map(o => { const r = rq(o.of), mine = r[ctx.user.uid];
-              return `<tr data-of="${esc(o.of)}" data-flux="${esc(f.key)}"><td><b>${esc(o.of)}</b></td><td>${esc(o.article)}</td><td class="n" title="${esc(o.source)}">${fmtQ(o.prevue)}</td><td><span class="chip err">OF non compté – À vérifier !</span></td>
-              <td class="l">${Object.entries(r).map(([u, x]) => `<div>${x.valide ? "✔" : "✎"} <b>${esc(x.auteurNom)}</b>${x.atelier ? " (" + L(x.atelier) + ")" : ""} : ${esc(x.texte)} <small class="muted">${x.valide ? "validée le " + esc(fmtDate(x.valideLe)) : "non validée · " + esc(fmtDate(x.date))}</small></div>`).join("") || '<span class="muted">—</span>'}</td>
-              ${peutRemarquer(f) ? `<td class="l" style="min-width:240px"><textarea data-rq="${esc(o.of)}" rows="2" style="width:100%" ${mine && mine.valide ? "disabled" : ""}>${esc(brouillons.has(o.of) ? brouillons.get(o.of) : mine ? mine.texte : "")}</textarea>
-                <div class="row" style="gap:6px">${mine && mine.valide ? '<button class="b" data-act="rq-mod">Modifier</button>' : '<button class="b" data-act="rq-save">Enregistrer</button><button class="b primary" data-act="rq-val">Valider</button>'}</div></td>` : ""}</tr>`; }).join("")}</tbody></table></div>` : `<div class="msg ok">Tous les OF en cours de ce flux ont été comptés dans au moins un de ses ateliers.</div>`}
-          <details style="margin-top:6px"><summary>OF comptés : ${fmtN(f.ofs.length - f.nonComptes.length)} — qté comptée et qté prévue</summary>
-            <div class="tbl-wrap" style="max-height:300px"><table class="t"><thead><tr><th>OF</th><th>Article</th><th class="n">Qté prévue</th><th class="n">Qté comptée</th><th class="n">Écart</th><th class="l">Compté dans</th></tr></thead><tbody>
-            ${f.ofs.filter(o => o.compte).map(o => `<tr><td>${esc(o.of)}</td><td>${esc(o.article)}</td><td class="n" title="${esc(o.source)}">${fmtQ(o.prevue)}</td><td class="n">${fmtQ(o.qte)}</td><td class="n">${fmtQ(Math.round((o.qte - o.prevue) * 1000) / 1000)}</td><td class="l">${o.ou.map(L).join(", ")}</td></tr>`).join("")}</tbody></table></div></details>`}
-      </details>`).join("") || `<div class="msg info">Aucun OF en cours de l'encours de charge ne passe par cet atelier.</div>`}`;
-    box.querySelectorAll("details.flux").forEach(d => d.addEventListener("toggle", () => { if (d.open) fluxOuverts.add(d.dataset.flux); else fluxOuverts.delete(d.dataset.flux); }));
-    if (!dejaVu) { box.querySelectorAll("details.flux[open]").forEach(d => fluxOuverts.add(d.dataset.flux)); dejaVu = true; }
-    box.querySelectorAll("textarea[data-rq]").forEach(t => t.addEventListener("input", () => brouillons.set(t.dataset.rq, t.value)));
-    const sauver = async (tr, valider) => {
-      const of = tr.dataset.of, key = tr.dataset.flux, t = tr.querySelector("textarea").value.trim(), avant = rq(of)[ctx.user.uid];
-      if (!t) return toast("Saisissez une remarque.", "warn");
-      const v = { of, flux: key, texte: t, auteur: ctx.user.uid, auteurNom: ctx.user.nom, atelier: AT, date: nowIso(), valide: !!valider };
-      if (valider) { v.valideLe = nowIso(); }
-      try { await Store.set(`${base}/remarquesFlux/${K(of)}/${ctx.user.uid}`, v); brouillons.delete(of);
-        await journal(ctx, "remarque", of, valider ? "remarque validée" : "remarque enregistrée", avant, v); toast(valider ? "Remarque validée." : "Remarque enregistrée.", "ok"); }
-      catch (e) { toast("Enregistrement impossible : " + e.message, "err", 7000); }
-    };
-    box.querySelectorAll("[data-act=rq-save]").forEach(b => b.onclick = () => sauver(b.closest("tr"), false));
-    box.querySelectorAll("[data-act=rq-val]").forEach(b => b.onclick = () => sauver(b.closest("tr"), true));
-    box.querySelectorAll("[data-act=rq-mod]").forEach(b => b.onclick = async () => {
-      const tr = b.closest("tr"), of = tr.dataset.of, avant = rq(of)[ctx.user.uid];
-      await Store.set(`${base}/remarquesFlux/${K(of)}/${ctx.user.uid}`, Object.assign({}, avant, { valide: false, valideLe: null, date: nowIso() }));
-      await journal(ctx, "remarque", of, "remarque rouverte pour modification", avant, null);
-    });
-    const q = s => box.querySelector(s);
-    if (q("#b-close")) q("#b-close").onclick = async () => {
-      if (!confirm("Terminer la saisie de l'atelier " + ctx.atelierLabel(AT) + " ? Ses fiches passeront en lecture seule. Le recoupement de chaque flux s'affichera quand tous ses ateliers auront terminé.")) return;
-      const v = Object.assign({}, cl || {}, { statut: "cloture", date: nowIso(), par: ctx.user.uid, parNom: ctx.user.nom });
-      try { await Store.set(`${base}/clotures/${K(AT)}`, v); await journal(ctx, "cloture", AT, "fin de saisie", cl, v); toast("Saisie de l'atelier terminée.", "ok"); } catch (e) { toast(e.message, "err", 7000); }
-    };
-    if (q("#b-reopen")) q("#b-reopen").onclick = async () => {
-      const motif = prompt("Motif de la réouverture (ex. écart à recompter) :"); if (!motif) return;
-      await Store.update(`${base}/clotures/${K(AT)}`, { statut: "ouvert", ["reouvertures/" + Store.key()]: { date: nowIso(), parNom: ctx.user.nom, motif } });
-      await journal(ctx, "cloture", AT, "réouverture", cl, { motif }); toast("Atelier rouvert.", "ok");
-    };
-    q("#b-miss-xlsx").onclick = async () => {
-      const out = [["Flux", "État du flux", "OF", "Article", "Qté prévue", "Calcul", "Qté comptée", "Écart", "Compté dans", "Statut", "Remarques"]];
-      for (const { f, ok } of fl) for (const o of f.ofs) out.push([f.ateliers.map(a => ctx.atelierLabel(a)).join(" → "), ok ? "Terminé" : "En cours", o.of, o.article, o.prevue, o.source, o.compte ? o.qte : "", o.compte ? Math.round((o.qte - o.prevue) * 1000) / 1000 : "", o.ou.map(a => ctx.atelierLabel(a)).join(", "),
-        o.compte ? "Compté" : ok ? "OF non compté – À vérifier !" : "Non compté (flux en cours)", Object.values(rq(o.of)).map(x => `${x.auteurNom} : ${x.texte}${x.valide ? " (validée)" : ""}`).join(" | ")]);
-      await XL.download(`Recoupement_flux_${AT}_${App.stamp()}`.replace(/[\\/:*?"<>| ]+/g, "_"), [{ name: "Recoupement par flux", rows: out }]);
-    };
-  }
+  const renderPanel = () => renderMissing();
   // ✅ (sans encours de charge) OF attendus de l'atelier non comptés -> justification -> clôture
   function missingData() {
     const m = Ref.idx.ofByAtelier.get(AT) || new Map(), counted = new Map(), parAtelier = !!Ref.idx.charge;
@@ -713,6 +618,19 @@
     };
   }
   $("#terminer-button").onclick = async () => {
+    if (Ref.idx.flux) {
+      if (!AT) { toast("Choisissez d'abord l'atelier.", "warn"); return; }
+      if (!isClosed(AT)) {
+        if (!App.can.justifier(ctx, AT)) { location.href = "recoupement.html?atelier=" + encodeURIComponent(AT); return; }
+        if (!confirm(`Terminer la saisie de l'atelier ${ctx.atelierLabel(AT)} ?\n\nL'atelier sera clôturé (fiches en lecture seule) et la page de recoupement s'ouvrira. La fiche restera consultable.`)) return;
+        if (editable()) await $("#save-button").onclick();
+        const cl = clotures[K(AT)], v = Object.assign({}, cl || {}, { statut: "cloture", date: nowIso(), par: ctx.user.uid, parNom: ctx.user.nom });
+        try { await Store.set(`${base}/clotures/${K(AT)}`, v); await journal(ctx, "cloture", AT, "fin de saisie", cl, v); }
+        catch (e) { toast("Clôture impossible : " + e.message, "err", 7000); return; }
+        location.href = "recoupement.html?fin=1&atelier=" + encodeURIComponent(AT); return;
+      }
+      location.href = "recoupement.html?atelier=" + encodeURIComponent(AT); return;
+    }
     const box = $("#of-missing-block");
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
     if (editable()) await $("#save-button").onclick();
@@ -726,13 +644,25 @@
     const box = $("#prev-block");
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
     const [fiches, lignes] = await Promise.all([Store.get(base + "/fiches"), Store.get(base + "/lignes")]);
-    const stat = {}; for (const l of Object.values(lignes || {})) if (!l.supprime) { const s = stat[l.fiche] = stat[l.fiche] || { n: 0, a: 0 }; s.n++; if (l.alertes) s.a++; }
+    // toutes les lignes saisies, en une seule liste (sans division par fiche / enregistrement)
     const voit = f => f.compteur === ctx.user.uid || ((ctx.user.role === "responsable" || App.can.voirTout(ctx)) && mes.includes(f.atelier));
-    const list = Object.entries(fiches || {}).filter(([, f]) => voit(f) && (!AT || f.atelier === AT || !App.can.voirTout(ctx))).sort((a, b) => String(b[1].creeLe).localeCompare(a[1].creeLe));
-    box.innerHTML = `<h4>📂 Saisies précédentes${AT && App.can.voirTout(ctx) ? " — atelier " + esc(ctx.atelierLabel(AT)) : ""}</h4>
-      <div class="tbl-wrap" style="max-height:380px"><table class="t"><thead><tr><th>Atelier</th><th>Poste</th><th>Page</th><th>Responsable d'inventaire</th><th>Créée le</th><th class="n">Lignes</th><th class="n">Alertes</th><th></th></tr></thead><tbody>
-      ${list.map(([id, f]) => `<tr${id === fid ? ' style="font-weight:bold"' : ""}><td>${esc(ctx.atelierLabel(f.atelier))}</td><td>${esc(f.poste)}</td><td>${esc(f.page || "")}</td><td>${esc(f.compteurNom)}</td><td>${fmtDate(f.creeLe)}</td><td class="n">${fmtN((stat[id] || {}).n || 0)}</td><td class="n">${(stat[id] || {}).a ? `<span class="chip warn">${(stat[id] || {}).a}</span>` : ""}</td><td>${id === fid ? "Ouverte" : `<a href="inventaire.html?f=${id}">Ouvrir</a>`}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Aucune saisie précédente.</td></tr>`}
+    const fs = fiches || {};
+    const list = Object.entries(lignes || {}).filter(([, l]) => !l.supprime && fs[l.fiche] && voit(fs[l.fiche]) && (!AT || l.atelier === AT || !App.can.voirTout(ctx)))
+      .map(([id, l]) => Object.assign({ id, f: fs[l.fiche] }, l))
+      .sort((a, b) => String(b.creeLe || "").localeCompare(String(a.creeLe || "")) || ((a.ordre ?? 0) - (b.ordre ?? 0)));
+    const tr = l => `<tr data-q="${esc([l.atelier, l.f.poste, l.f.compteurNom, l.lot, l.emplacement, l.article, l.designation, l.of, l.alertes, l.commentaire].join(" ").toUpperCase())}"${l.fiche === fid ? ' style="background:#f2f7ff"' : ""}>
+      <td>${esc(ctx.atelierLabel(l.atelier))}</td><td>${esc(l.f.poste || "")}</td><td>${esc(l.f.compteurNom || "")}</td><td>${esc(l.lot || "")}</td><td>${esc(l.emplacement || "")}</td>
+      <td><b>${esc(l.article)}</b>${l.parent ? ` <small class="muted">composant de ${esc(l.parent)}</small>` : ""}</td><td class="l">${esc(l.designation || "")}</td><td>${l.sansOF ? '<span class="muted">sans OF</span>' : esc(l.of || "")}</td>
+      <td class="n">${fmtQ(l.qte)}</td><td>${esc(l.unite || "")}</td><td class="l">${l.alertes ? (/Dépassement/i.test(l.alertes) ? `<span class="dep" style="display:inline">${esc(l.alertes)}</span>` : `<span class="chip warn">${esc(l.alertes)}</span>`) : ""}</td>
+      <td class="l">${esc(l.commentaire || "")}</td><td>${fmtDate(l.modifieLe || l.creeLe)}</td><td>${l.fiche === fid ? "Fiche ouverte" : `<a href="inventaire.html?f=${esc(l.fiche)}">Ouvrir la fiche</a>`}</td></tr>`;
+    box.innerHTML = `<h4>📂 Saisies précédentes${AT && App.can.voirTout(ctx) ? " — atelier " + esc(ctx.atelierLabel(AT)) : ""} · ${fmtN(list.length)} ligne(s)</h4>
+      <div class="row" style="gap:8px;margin:4px 0 6px"><input id="prev-filtre" placeholder="Filtrer (article, OF, lot, emplacement…)" style="width:320px"><span class="muted" id="prev-n"></span></div>
+      <div class="tbl-wrap" style="max-height:480px"><table class="t"><thead><tr><th>Atelier</th><th>Poste</th><th>Responsable d'inventaire</th><th>Lot</th><th>Emplacement</th><th>Code + Version</th><th class="l">Désignation</th><th>OF</th><th class="n">Quantité</th><th>Unité</th><th class="l">Remarque</th><th class="l">Commentaire</th><th>Saisie le</th><th></th></tr></thead><tbody>
+      ${list.map(tr).join("") || `<tr><td colspan="14" class="muted">Aucune saisie précédente.</td></tr>`}
       </tbody></table></div>`;
+    $("#prev-filtre").oninput = e => { const f = e.target.value.trim().toUpperCase(); let n = 0;
+      $$("#prev-block tbody tr[data-q]").forEach(t => { const on = !f || t.dataset.q.includes(f); t.classList.toggle("hidden", !on); if (on) n++; });
+      $("#prev-n").textContent = f ? fmtN(n) + " ligne(s) affichée(s)" : ""; };
     box.classList.remove("hidden"); $("#of-missing-block").classList.add("hidden");
     box.scrollIntoView({ behavior: "smooth", block: "start" });
   };

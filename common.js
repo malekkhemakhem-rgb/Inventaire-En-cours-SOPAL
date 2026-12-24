@@ -89,6 +89,7 @@
     document.body.classList.add("fond");
     const links = [];
     if (u.role !== "planification") links.push(["inventaire", "inventaire.html", "Fiche d'inventaire"]);
+    links.push(["recoupement", "recoupement.html", "Recoupement"]);
     links.push(["suivi", "suivi.html", "Suivi"]);
     if (can.piloter(ctx)) links.push(["admin", "admin.html", "Administration"]);
     const camp = c ? `${esc(c.libelle)} · ${esc(statutCampagne(c.statut))}` : "Aucune campagne ouverte";

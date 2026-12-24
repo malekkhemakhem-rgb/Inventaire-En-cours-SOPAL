@@ -170,7 +170,7 @@
     const rec = Ref.recoupementFlux(lignes); if (!rec) return null;
     return [...rec.values()].filter(f => f.ateliers.some(vis)).map(f => {
       const et = f.ateliers.map(etatAt), ok = et.every(e => e === "terminee");
-      const nVal = f.nonComptes.filter(o => Object.values(remarques[K(o.of)] || {}).some(r => r.valide)).length;
+      const nVal = f.nonComptes.filter(o => Object.values(remarques[K(o.of)] || {}).some(r => r.texte)).length;
       return { f, et, ok, nVal };
     }).sort((a, b) => (b.ok - a.ok) || (b.f.nonComptes.length - a.f.nonComptes.length) || (b.f.ofs.length - a.f.ofs.length));
   }
@@ -184,11 +184,11 @@
       <td>${ok ? '<span class="chip ok">Disponible</span>' : '<span class="chip warn">En attente de fin de saisie</span>'}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Aucun flux.</td></tr>`;
   }
   $("#dl-flux").onclick = async () => {
-    const d = fluxData() || [], rows = [["Flux", "Ateliers terminés", "État du flux", "OF", "Article", "Qté prévue", "Calcul", "Qté comptée", "Compté dans", "Statut", "Remarques", "Validées par"]];
+    const d = fluxData() || [], rows = [["Flux", "Ateliers terminés", "État du flux", "OF", "Article", "Qté prévue", "Calcul", "Qté comptée", "Compté dans", "Statut", "Remarques des superviseurs"]];
     for (const { f, et, ok } of d) for (const o of f.ofs) {
       const r = Object.values(remarques[K(o.of)] || {});
       rows.push([f.ateliers.map(lab).join(" → "), et.filter(e => e === "terminee").length + "/" + f.ateliers.length, ok ? "Terminé" : "En cours", o.of, o.article, o.prevue, o.source, o.compte ? o.qte : "", o.ou.map(lab).join(", "),
-        o.compte ? "Compté" : ok ? "OF non compté – À vérifier !" : "Non compté (flux en cours)", r.map(x => `${x.auteurNom} : ${x.texte}`).join(" | "), r.filter(x => x.valide).map(x => `${x.auteurNom} (${fmtDate(x.valideLe)})`).join(", ")]);
+        o.compte ? "Compté" : ok ? "OF non compté – À vérifier !" : "Non compté (flux en cours)", r.map(x => `${x.auteurNom}${x.atelier ? " (" + lab(x.atelier) + ")" : ""} : ${x.texte} (${fmtDate(x.date)})`).join(" | ")]);
     }
     await XL.download(fname(`Recoupement_flux_${App.stamp()}`), [{ name: "Recoupement par flux", rows }]);
   };

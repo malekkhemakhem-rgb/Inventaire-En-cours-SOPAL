@@ -6,7 +6,7 @@
                      Voir GUIDE.md avant de basculer.
    ===================================================================== */
 window.APP_CONFIG = {
-  VERSION: "3.0.0",
+  VERSION: "3.2.1",
   MODE: "firebase",
 
   // Projet Firebase (repris de la v1). Activer "Authentication > E-mail/Mot de passe"
@@ -27,7 +27,6 @@ window.APP_CONFIG = {
 
   // Règles de gestion paramétrables
   SESSION_INACTIVITE_HEURES: 12,          // EF02
-  SEUIL_COMMENTAIRE_DEPASSEMENT: 10,      // RG06 : % au-delà duquel un commentaire est obligatoire
   UNITES: ["UN", "KG", "M", "L", "BA"],
   UNITES_DECIMALES: ["KG", "M", "L"],     // RG05
   MOTIFS_OF_NON_COMPTE: ["OF soldé", "Aucun encours physique", "À recompter", "Autre"],

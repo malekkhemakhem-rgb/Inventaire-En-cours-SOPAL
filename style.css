@@ -222,6 +222,7 @@ table.inv input[data-k=of]::placeholder { color: #9aa5b1; }
 dialog.dlg-comp { max-width: 1100px; width: 95vw; }
 .kpis-dlg { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0; padding: 8px 10px; background: #f2f5f9; border-radius: 6px; }
 .cmsg { font-size: 12px; } .cmsg .e { color: red; font-weight: bold; } .cmsg .a { color: #b35900; }
+.dep, .notes .dep, .rem .dep, .cmsg .dep { color: #d00000; font-weight: bold; display: block; }
 .rem .i, .notes .i { color: #555; display: block; font-style: italic; }
 
 /* composants : retrait dans la fenêtre, regroupement sous le PF dans la fiche */
@@ -235,3 +236,22 @@ table.inv tr.compo input[data-k=article] { padding-left: 16px; }
 table.inv tr.compo td:nth-child(3) { position: relative; }
 table.inv tr.compo td:nth-child(3)::before { content: "↳"; position: absolute; left: 6px; top: 50%; transform: translateY(-50%); color: #257de0; font-weight: bold; }
 @media print { table.inv tr.compo td { background: none; box-shadow: none; } table.inv tr.compo td:nth-child(3)::before { content: "↳"; color: #000; } }
+
+/* ---------- recoupement : tableau unique ---------- */
+.rec-filtres { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.rec-filtres input, .rec-filtres select { font: inherit; padding: 7px 8px; border: 1px solid #9aa5b1; border-radius: 6px; background: #fff; max-width: 340px; }
+.rec-filtres #f-q { width: 270px; }
+.rec-filtres .fin { margin-left: auto; }
+.rec-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 6px; }
+table.t.rec th, table.t.rec td { border: 0; border-bottom: 1px solid var(--line); padding: 9px 10px; text-align: left; vertical-align: top; }
+table.t.rec th { background: #e4ebf3; color: #001f4d; vertical-align: middle; }
+table.t.rec tr.att td { background: #f6f7f9; color: var(--muted); }
+table.t.rec .art { white-space: nowrap; font-weight: bold; }
+table.t.rec .fl { min-width: 170px; } table.t.rec .fl .chip { margin: 1px 0; }
+table.t.rec .tot { margin: 5px 0 2px; } table.t.rec .tot b { font-size: 16px; }
+table.t.rec ul { margin: 0; padding: 0; list-style: none; } table.t.rec ul li { display: flex; justify-content: space-between; gap: 14px; max-width: 320px; }
+table.t.rec ul li b { font-variant-numeric: tabular-nums; }
+table.t.rec .rq-l { min-width: 300px; width: 30%; } table.t.rec .rq-l div + div { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+table.t.rec textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid #9aa5b1; border-radius: 6px; resize: vertical; margin-bottom: 4px; }
+table.t.rec textarea:disabled { background: #eceff2; cursor: not-allowed; } table.t.rec button:disabled { opacity: .5; cursor: not-allowed; }
+@media print { .rec-filtres, .rec-plus { display: none; } .rec-wrap { max-height: none; overflow: visible; } }

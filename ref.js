@@ -30,6 +30,11 @@
       { k: "poste", label: "Poste de charge", req: false, guess: ["post.p", "poste de charge", "poste"] },
       { k: "prevue", label: "Qté prévue", req: false, guess: ["qte prv.", "qte prv", "qte prevue"] },
       { k: "restante", label: "Qté restante de l'opération", req: true, guess: ["qterest", "qte rest", "qte restante", "reste"] }] },
+    gamme: { label: "Gamme de fabrication (GAMMEFAB)", usage: "Flux de fabrication de chaque article : ateliers traversés, dans l'ordre des opérations de la gamme", fields: [
+      { k: "article", label: "Article", req: true, guess: ["article", "itmref"] },
+      { k: "operation", label: "N° opération", req: true, guess: ["no opér", "no oper", "n° op", "operation", "opération"] },
+      { k: "atelier", label: "Atelier (centre de charge)", req: true, guess: ["atelier", "centre de charge", "centre"] },
+      { k: "datefin", label: "Date de fin de validité", req: false, guess: ["datfval", "date fin", "fin validite"] }] },
     encours: { label: "Stock encours X3", usage: "Rapprochement et alerte « manque saisie MAG »", fields: [
       { k: "article", label: "Article", req: true, guess: ["code article", "article", "itmref"] },
       { k: "of", label: "N° OF", req: true, guess: ["numero of", "numéro of", "of", "mfgnum", "lot"] },
@@ -39,7 +44,7 @@
       { k: "article", label: "Article", req: true, guess: ["code article", "article", "code", "itmref"] },
       { k: "motif", label: "Motif", req: false, guess: ["motif", "raison", "commentaire"] }] }
   };
-  const ORDER = ["articles", "ofencours", "charge", "encours", "exclus"];
+  const ORDER = ["articles", "ofencours", "gamme", "encours", "exclus"];   // l'encours de charge n'est plus utilisé (flux = gamme)
   const NUMERIC = ["qte", "prix", "prevue", "realise", "restante", "besoin", "consommee", "operation"];
   const fold = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
@@ -136,7 +141,7 @@
   async function load(types) {
     types = types || ORDER;
     const wantOF = types.some(t => ["ofs", "liens", "ofencours"].includes(t));
-    const simple = types.filter(t => !["ofs", "liens", "ofencours", "charge"].includes(t));
+    const simple = types.filter(t => !["ofs", "liens", "ofencours", "charge", "gamme"].includes(t));
     await Promise.all(simple.map(async t => {
       const m = await Store.get("referentiels/" + t + "/meta");
       if (m) {
@@ -158,9 +163,10 @@
         meta.ofencours = Object.assign({ initial: true }, window.REF_INITIAL.ofs.meta);
       }
       meta.ofs = meta.liens = meta.ofencours;
-      const mc = await Store.get("referentiels/charge/meta");
-      if (mc) { data.charge = deriveCharge(await rawData("charge", mc)); meta.charge = mc; }
-      else { data.charge = null; delete meta.charge; }
+      data.charge = null; delete meta.charge;          // flux de fabrication : gamme seulement (encours de charge abandonné)
+      const mg = await Store.get("referentiels/gamme/meta");
+      if (mg) { data.gamme = await rawData("gamme", mg); meta.gamme = mg; }
+      else { data.gamme = null; delete meta.gamme; }
     }
     buildIndex(wantOF ? simple.concat(["ofs", "liens"]) : simple);
   }
@@ -169,8 +175,12 @@
   const pushTo = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
   // Atelier = désignation regroupant un ou plusieurs centres de charge X3 (un seul superviseur)
   let groupMap = new Map();
+  // atelier concerné par l'inventaire : actif et coché « Concerné » (par défaut : oui, sauf ateliers ajoutés automatiquement « à compléter »)
+  const estConcerne = a => a.actif !== false && (typeof a.inventaire === "boolean" ? a.inventaire : !a.aCompleter);
+  let concernes = null;
   function setAteliers(list) {
     groupMap = new Map();
+    concernes = list && list.length ? new Set(list.filter(estConcerne).map(a => a.code)) : null;
     for (const a of list || []) for (const c of (a.centres && a.centres.length ? a.centres : [a.code])) groupMap.set(String(c).trim(), a.code);
   }
   const grp = c => groupMap.get(c) || c;
@@ -205,23 +215,47 @@
       idx.comp = new Map();
       for (const [O, A, C, b, c] of (data.comps || [])) { if (!idx.comp.has(O)) idx.comp.set(O, new Map()); idx.comp.get(O).set(C, { parent: A, besoin: b, consommee: c }); }
       idx.ofByArt = new Map(); for (const [k, v] of idx.ofKey) { const [A, O] = k.split("|"); pushTo(idx.ofByArt, A, O); }
-      // Flux de fabrication (encours de charge) : ateliers traversés par chaque OF, dans l'ordre des opérations.
-      // Qté prévue de l'OF (YListOFFerm) = qté consommée (ramenée en pièces) − qté réalisée ; un OF est attendu dans tous les ateliers de son flux.
-      idx.fluxOf = null; idx.flux = null; idx.fluxByAtelier = null;
-      if (idx.charge) {
+      // Flux de fabrication d'un ARTICLE (gamme GAMMEFAB) : ateliers traversés, dans l'ordre des opérations de la gamme.
+      // OF à recouper : OF en cours de YListOFFerm dont la qté prévue (qté consommée ramenée en pièces − qté réalisée) est > 0.
+      // Article absent de la gamme : centre de charge de l'OF (YListOFFerm).
+      idx.fluxOf = null; idx.flux = null; idx.fluxByAtelier = null; idx.gammeFlux = null;
+      if (data.gamme) {
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        const g = new Map();
+        for (const [a, op, at, fin] of data.gamme) {
+          const d = dateOf(fin); if (d && d < today) continue;            // ligne de gamme périmée
+          const A = norm(a), n = num(op), C = String(at ?? "").trim(); if (!A || !C) continue;
+          if (!g.has(A)) g.set(A, []); g.get(A).push([n === null ? 9999 : n, grp(C)]);
+        }
+        idx.gammeFlux = new Map();
+        for (const [A, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (at && !ats.includes(at)) ats.push(at); }); idx.gammeFlux.set(A, ats); }
+      }
+      const realOF = meta.ofencours && !meta.ofencours.initial;
+      if (realOF && idx.gammeFlux) {
         idx.fluxOf = new Map(); idx.flux = new Map(); idx.fluxByAtelier = new Map();
-        for (const [O, c] of idx.charge) {
-          const ats = [];
-          for (const o of c.ops) if (o.atelier && !ats.includes(o.atelier)) ats.push(o.atelier);
-          if (!ats.length) continue;
-          const key = ats.join(" → "), p = prevueFlux(O, c);
-          idx.fluxOf.set(O, { key, ateliers: ats, article: c.article, prevue: p.q, source: p.source, qteOF: p.qteOF });
+        const add = (O, A, p, ats, origine) => {
+          if (!ats || !ats.length) return;
+          const key = ats.join(" → ");
+          idx.fluxOf.set(O, { key, ateliers: ats, article: A, prevue: p.q, source: p.source, qteOF: p.qteOF, origine });
           if (!idx.flux.has(key)) { idx.flux.set(key, { key, ateliers: ats, ofs: [] }); ats.forEach(a => { if (!idx.fluxByAtelier.has(a)) idx.fluxByAtelier.set(a, []); idx.fluxByAtelier.get(a).push(key); }); }
           idx.flux.get(key).ofs.push(O);
           for (const a of ats) {
             if (!idx.ofByAtelier.has(a)) idx.ofByAtelier.set(a, new Map());
-            idx.ofByAtelier.get(a).set(O, [{ article: c.article, qte: p.qteOF, attendu: p.q, ops: "flux " + key, flux: key, statut: "", dernier: "", restante: null }]);
+            idx.ofByAtelier.get(a).set(O, [{ article: A, qte: p.qteOF, attendu: p.q, ops: "flux " + key, flux: key, statut: "", dernier: "", restante: null }]);
           }
+        };
+        idx.ofByAtelier = new Map();
+        const vus = new Set();
+        // les ateliers non concernés par l'inventaire sont retirés du flux (ils ne sont ni attendus ni bloquants)
+        const garde = ats => ats.filter(a => a && (!concernes || concernes.has(a)));
+        idx.ateliersNonConcernes = concernes ? [...new Set([...idx.gammeFlux.values()].flat())].filter(a => !concernes.has(a)) : [];
+        const fluxArticle = (A, O, centre) => { const g = idx.gammeFlux.get(A);
+          if (g && g.length) return [garde(g), "gamme de l'article"]; return [garde([centre]), "article absent de la gamme : centre de charge de l'OF"]; };
+        idx.fluxArticle = fluxArticle;
+        for (const [k, oi] of idx.ofKey) {
+          const i = k.indexOf("|"), A = k.slice(0, i), O = k.slice(i + 1); if (vus.has(O)) continue; vus.add(O);
+          const p = prevueFlux(O, A, idx.charge && idx.charge.get(O)); if (!(p.q > 0)) continue;
+          const [ats, origine] = fluxArticle(A, O, oi.atelier); add(O, A, p, ats, origine);
         }
       }
     }
@@ -232,7 +266,37 @@
   }
 
   // ---------- import ----------
-  function guessMapping(type, headers) {
+  function guessMapping(type, headers, rows) {
+    const map = guessByHeader(type, headers);
+    if (type === "gamme" && rows && rows.length) {
+      Object.assign(map, guessGammeByContent(rows, map));
+      // export XGAMMEFAB : article en colonne A, code atelier en colonne F (n° d'opération en E)
+      const n = Math.max(...rows.slice(0, 50).map(r => r.length));
+      if (n > 5) { map.article = 0; map.atelier = 5; if (map.operation === 0 || map.operation === 5) delete map.operation; if (map.datefin === 0 || map.datefin === 5) delete map.datefin; }
+    }
+    return map;
+  }
+  function guessGammeByContent(rows, map) {
+    const pas = Math.max(1, Math.floor(rows.length / 2000)), S = rows.filter((r, i) => i % pas === 0), n = Math.max(...S.map(r => r.length)), out = {};   // échantillon réparti sur tout le fichier
+    const col = j => S.map(r => r[j]).filter(v => v !== "" && v !== null && v !== undefined);
+    const share = (vals, f) => vals.length ? vals.filter(f).length / vals.length : 0;
+    let best = [-1, 0];
+    for (let j = 0; j < n; j++) { const s = share(col(j), v => typeof v === "string" && /^[0-9A-Z]{3,}[0-9A-Z]*-\d+$/i.test(v.trim())); if (s > best[1]) best = [j, s]; }
+    if (best[1] > 0.6) out.article = best[0];
+    best = [-1, 0];
+    for (let j = 0; j < n; j++) { if (j === out.article) continue; const v = col(j); const s = share(v, x => typeof x === "number" && x > 0 && x < 1000 && x % 5 === 0) * Math.min(1, new Set(v).size / 4); if (s > best[1]) best = [j, s]; }
+    if (best[1] > 0.6) out.operation = best[0];
+    best = [-1, 0];
+    for (let j = 0; j < n; j++) { if (j === out.article || j === out.operation) continue; const v = col(j), d = new Set(v).size;
+      const connus = typeof groupMap !== "undefined" && groupMap && groupMap.size ? share(v, x => groupMap.has(String(x).trim())) : 0;   // centres de charge connus (ateliers)
+      const s = connus > 0.3 ? 10 + connus : share(v, x => typeof x === "string" && /^[0-9A-Z/]{1,6}$/i.test(x.trim()) && /\d/.test(x)) * (d > 1 && d <= 80 ? 1 : 0) / Math.log2(d + 2);
+      if (s > best[1]) best = [j, s]; }
+    if (best[1] > 0) out.atelier = best[0];
+    for (let j = 0; j < n; j++) { if (Object.values(out).includes(j)) continue; const v = col(j);
+      if (v.length && share(v, x => typeof x === "number" && (x < 0 || (x > 30000 && x < 60000))) > 0.95 && share(v, x => x < 0) > 0.5) { out.datefin = j; break; } }
+    return out;
+  }
+  function guessByHeader(type, headers) {
     const H = headers.map(h => String(h).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim());
     const used = new Set(), map = {};
     for (const f of TYPES[type].fields) {
@@ -299,9 +363,9 @@
         if (idx.ofHors && idx.ofHors.has(O)) alerts.push({ code: "HORS", msg: idx.ofHors.get(O) });
         const k = A + "|" + O;
         if (!(idx.ofKey.has(k) || idx.lien.has(k) || idx.enc.has(k))) errors.of = "L'OF ne correspond pas à cet article";   // RG03
-        else if (idx.charge) {
-          const fo = idx.fluxOf && idx.fluxOf.get(O);
-          if (!fo) alerts.push({ code: "RG04", msg: "OF sans opération restante dans l'encours de charge" });
+        else if (idx.fluxOf) {
+          const fo = idx.fluxOf.get(O);
+          if (!fo) alerts.push({ code: "RG04", msg: "OF sans quantité prévue (qté consommée − qté réalisée = 0)" });
           else if (ctx.atelier && !fo.ateliers.includes(ctx.atelier)) alerts.push({ code: "RG04", msg: "OF attendu à l'atelier " + fo.ateliers.join(", ") + " (hors flux de l'atelier)" });
         } else {
           const list = idx.ofByOF.get(O);
@@ -320,15 +384,10 @@
     else if (res.uniteStock && res.uniteStock !== line.unite) alerts.push({ code: "RG10", msg: "Unité de stock : " + res.uniteStock });   // RG10
     if (!line.sansOF && A && O && !errors.of && !errors.article) {
       const k = A + "|" + O, others = Object.entries(ctx.lines || {}).filter(([id, l]) => id !== ctx.id && !l.supprime && !l.sansOF && norm(l.article) === A && norm(l.of) === O);
-      // RG06
-      const ofi = idx.ofKey.get(k);
-      if (ofi && ofi.qte > 0 && q > 0 && !errors.qte) {
-        const cum = others.reduce((s, [, l]) => s + (num(l.qte) || 0), 0) + q;
-        if (cum > ofi.qte) {
-          const pct = (cum - ofi.qte) / ofi.qte * 100;
-          alerts.push({ code: "RG06", msg: `Dépassement ${fmt(pct)} % (cumul ${fmt(cum)} / OF ${fmt(ofi.qte)})` });
-          if (pct > CFG.SEUIL_COMMENTAIRE_DEPASSEMENT && ctx.exigerCommentaire !== false && !String(line.commentaire ?? "").trim()) errors.commentaire = `Commentaire obligatoire : dépassement > ${CFG.SEUIL_COMMENTAIRE_DEPASSEMENT} %`;
-        }
+      // RG06 : dépassement de la qté prévue (qté consommée − qté réalisée), cumul de toutes les fiches ; sans détail ni commentaire obligatoire
+      if (q > 0 && !errors.qte) {
+        const prev = prevueLigne(A, O);
+        if (prev !== null) { const cum = others.reduce((s, [, l]) => s + (num(l.qte) || 0), 0) + q; if (cum > prev + 1e-6) alerts.push({ code: "RG06", msg: "Dépassement sur OF" }); }
       }
       // RG09
       const e = idx.enc.get(k);
@@ -373,8 +432,8 @@
   // Qté prévue d'un OF dans son flux = qté consommée − qté réalisée (YListOFFerm).
   // La consommation de chaque composant est ramenée en pièces de l'OF (consommée ÷ lien, lien = besoin ÷ qté prévue de l'OF) ;
   // on retient le composant le plus avancé (tout ce qui a été lancé). Sans consommation : qté prévue − réalisée ; OF absent de YListOFFerm : reste de l'encours de charge.
-  function prevueFlux(O, c) {
-    const oi = idx.ofKey && idx.ofKey.get(c.article + "|" + O), comps = idx.comp && idx.comp.get(O);
+  function prevueFlux(O, A, c) {
+    const oi = idx.ofKey && idx.ofKey.get(A + "|" + O), comps = idx.comp && idx.comp.get(O);
     const r6 = x => Math.round(x * 1e6) / 1e6;
     if (oi) {
       let lance = null;
@@ -382,25 +441,90 @@
       if (lance !== null) return { q: r6(Math.max(0, lance - (oi.realise || 0))), source: "consommée − réalisée", qteOF: oi.qte };
       return { q: r6(Math.max(0, (oi.qte || 0) - (oi.realise || 0))), source: "prévue − réalisée (sans consommation)", qteOF: oi.qte };
     }
+    if (!c) return { q: 0, source: "", qteOF: null };
     const reste = c.ops.reduce((s, o) => s + (o.presente || 0), 0);
     return { q: r6(reste), source: "encours de charge (OF absent de YListOFFerm)", qteOF: c.prevue };
+  }
+  // Qté prévue d'une ligne : article de l'OF -> consommée − réalisée ; composant de l'OF -> consommée − réalisée × lien
+  function prevueLigne(A, O) {
+    if (idx.ofKey && idx.ofKey.has(A + "|" + O)) return prevueFlux(O, A).q;
+    const cs = idx.comp && idx.comp.get(O);
+    if (cs && cs.has(A)) return Math.max(0, attenduComposant(O, A).attendu);
+    return null;
+  }
+  // date X3 : numéro de série Excel ou texte jj/mm/aaaa ; date nulle de Crystal Reports (négative) = pas de date
+  function dateOf(v) {
+    if (v === null || v === undefined || v === "") return null;
+    if (typeof v === "number") return v > 1 ? new Date(Math.round((v - 25569) * 86400000)) : null;
+    const m = String(v).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if (m) return new Date(+(m[3].length === 2 ? "20" + m[3] : m[3]), m[2] - 1, +m[1]);
+    const n = Number(String(v).replace(",", ".")); return isFinite(n) && n > 1 ? new Date(Math.round((n - 25569) * 86400000)) : null;
   }
 
   // Recoupement par flux : pour chaque flux, OF comptés dans au moins un atelier du flux, qté comptée et OF non comptés
   function recoupementFlux(lines) {
     if (!idx.flux) return null;
-    const cpt = new Map();   // atelier|OF -> qté
-    for (const l of Object.values(lines || {})) if (!l.supprime && !l.sansOF && l.of) { const k = l.atelier + "|" + norm(l.of); cpt.set(k, (cpt.get(k) || 0) + (num(l.qte) || 0)); }
+    // saisies par OF -> article -> atelier -> qté (le même article sur le même OF saisi dans plusieurs ateliers est sommé)
+    const parOF = new Map();
+    for (const l of Object.values(lines || {})) if (!l.supprime && !l.sansOF && l.of && l.article) {
+      const O = norm(l.of), A = norm(l.article);
+      if (!parOF.has(O)) parOF.set(O, new Map()); const m = parOF.get(O); if (!m.has(A)) m.set(A, new Map());
+      const ma = m.get(A); ma.set(l.atelier, (ma.get(l.atelier) || 0) + (num(l.qte) || 0)); }
+    const r6 = x => Math.round(x * 1e6) / 1e6;
     const out = new Map();
     for (const [key, f] of idx.flux) {
       const ofs = f.ofs.map(O => {
-        const fo = idx.fluxOf.get(O); let q = 0, n = 0; const ou = [];
-        for (const a of f.ateliers) if (cpt.has(a + "|" + O)) { q += cpt.get(a + "|" + O); n++; ou.push(a); }
-        return { of: O, article: fo.article, prevue: fo.prevue, source: fo.source, qteOF: fo.qteOF, compte: n > 0, qte: Math.round(q * 1e6) / 1e6, ou };
+        const fo = idx.fluxOf.get(O), m = parOF.get(O) || new Map(), ou = new Set(), articles = [];
+        for (const [A, ma] of m) {
+          for (const a of ma.keys()) ou.add(a);
+          const qte = r6([...ma.values()].reduce((s, x) => s + x, 0)), prevue = A === fo.article ? fo.prevue : prevueLigne(A, O);
+          articles.push({ article: A, pf: A === fo.article, qte, prevue, parAtelier: [...ma.entries()].map(([a, q]) => ({ atelier: a, qte: r6(q) })) });
+        }
+        articles.sort((a, b) => (b.pf - a.pf) || a.article.localeCompare(b.article));
+        const pf = articles.find(x => x.pf), compte = f.ateliers.some(a => [...m.values()].some(ma => ma.has(a)));
+        const ecarts = compte ? articles.filter(x => x.prevue !== null && Math.abs(x.qte - x.prevue) > 1e-6) : [];
+        return { of: O, article: fo.article, prevue: fo.prevue, source: fo.source, qteOF: fo.qteOF, compte, qte: pf ? pf.qte : 0, ou: [...ou], articles, ecarts };
       }).sort((a, b) => a.of.localeCompare(b.of));
       out.set(key, { key, ateliers: f.ateliers, ofs, nonComptes: ofs.filter(x => !x.compte) });
     }
     return out;
+  }
+
+  // Tableau unique de la page Recoupement. Rien n'est calculé pour un flux tant que tous ses ateliers concernés n'ont pas terminé.
+  // rows : OF non comptés et dépassements (cumul de toutes les saisies article / OF > qté prévue) ; attente : flux non terminés.
+  function tableauRecoupement(lines, estTermine) {
+    const rec = recoupementFlux(lines); if (!rec) return null;
+    const rows = [], detail = [], attente = new Map(), termines = new Set();
+    const pret = (key, ats) => {
+      if (ats.every(estTermine)) { termines.add(key); return true; }
+      if (!attente.has(key)) attente.set(key, { key, ateliers: ats, n: 0 });
+      attente.get(key).n++; return false;
+    };
+    const parAt = (ats, x) => { const q = new Map((x ? x.parAtelier : []).map(p => [p.atelier, p.qte]));
+      return [...ats.map(a => ({ atelier: a, qte: q.get(a) || 0, horsFlux: false })), ...[...q].filter(([a]) => !ats.includes(a)).map(([a, v]) => ({ atelier: a, qte: v, horsFlux: true }))]; };
+    const ajoute = (O, pfA, key, ats, x, type) => { const A = x ? x.article : pfA, pf = A === pfA;
+      const r = { id: pf ? O : O + "|" + A, of: O, article: A, pf, key, ateliers: ats, type, total: x ? x.qte : 0, prevue: x ? x.prevue : null, parAtelier: parAt(ats, x) };
+      detail.push(r); if (type === "nc" || type === "dep") rows.push(r); return r; };
+    const juge = x => x.prevue === null ? "compte" : x.qte > x.prevue + 1e-6 ? "dep" : x.qte < x.prevue - 1e-6 ? "moins" : "compte";
+    for (const f of rec.values()) for (const o of f.ofs) {
+      if (!pret(f.key, f.ateliers)) continue;
+      const pf = o.articles.find(x => x.pf);
+      if (!o.compte) ajoute(o.of, o.article, f.key, f.ateliers, pf, "nc").prevue = o.prevue;
+      for (const x of o.articles) { const t = juge(x); if (o.compte || (t === "dep" && !x.pf)) ajoute(o.of, o.article, f.key, f.ateliers, x, t); }
+    }
+    // OF en cours saisis sans être attendus (consommé = réalisé, qté prévue nulle) : toute quantité est un dépassement
+    const autres = new Map();
+    for (const l of Object.values(lines || {})) if (!l.supprime && !l.sansOF && l.of && l.article) {
+      const O = norm(l.of), A = norm(l.article); if (idx.fluxOf.has(O) || !(idx.ofByOF.get(O) || []).length) continue;
+      if (!autres.has(O)) autres.set(O, new Map()); const m = autres.get(O); if (!m.has(A)) m.set(A, new Map());
+      const ma = m.get(A); ma.set(l.atelier, (ma.get(l.atelier) || 0) + (num(l.qte) || 0)); }
+    for (const [O, m] of autres) {
+      const o = idx.ofByOF.get(O)[0]; let ats = idx.fluxArticle(o.article, O, o.atelier)[0];
+      if (!ats.length) ats = [...new Set([...m.values()].flatMap(ma => [...ma.keys()]))];
+      const key = ats.join(" → "); if (!pret(key, ats)) continue;
+      for (const [A, ma] of m) { const x = { article: A, prevue: prevueLigne(A, O), qte: Math.round([...ma.values()].reduce((s, v) => s + v, 0) * 1e6) / 1e6, parAtelier: [...ma].map(([a, q]) => ({ atelier: a, qte: Math.round(q * 1e6) / 1e6 })) };
+        ajoute(O, o.article, key, ats, x, juge(x)); }
+    }
+    return { rows, detail, attente: [...attente.values()], termines };
   }
 
   // OF en cours possibles pour un article (OF attendus + stock encours X3 + liens article / OF), atelier de la fiche en premier
@@ -457,5 +581,5 @@
     return out;
   }
 
-  window.Ref = { deriveCharge, recoupementFlux, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  window.Ref = { estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
 })();
