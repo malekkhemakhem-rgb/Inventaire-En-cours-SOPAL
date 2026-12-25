@@ -66,7 +66,7 @@
     const ateliers = Object.values(atRaw).sort((a, b) => (a.ordre ?? 99) - (b.ordre ?? 99));
     const cid = await Store.get("config/campagneCourante");
     const campagne = cid ? Object.assign({ id: cid }, await Store.get("campagnes/" + cid + "/meta")) : null;
-    if (window.Ref && Ref.setAteliers) Ref.setAteliers(ateliers);
+    if (window.Ref && Ref.setAteliers) { Ref.setAteliers(ateliers); Ref.setRegleMP(campagne); }
     const ctx = { user, ateliers, campagne, atelierLabel: code => { const a = ateliers.find(x => x.code === code); return a ? labelAtelier(a) : code; } };
     ctx.mesAteliers = () => (["admin", "planification"].includes(user.role) ? ateliers.filter(a => a.actif !== false).map(a => a.code) : user.ateliers);
     header(ctx, opts.page);

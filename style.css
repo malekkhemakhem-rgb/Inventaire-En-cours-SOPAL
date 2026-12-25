@@ -255,3 +255,6 @@ table.t.rec .rq-l { min-width: 300px; width: 30%; } table.t.rec .rq-l div + div 
 table.t.rec textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid #9aa5b1; border-radius: 6px; resize: vertical; margin-bottom: 4px; }
 table.t.rec textarea:disabled { background: #eceff2; cursor: not-allowed; } table.t.rec button:disabled { opacity: .5; cursor: not-allowed; }
 @media print { .rec-filtres, .rec-plus { display: none; } .rec-wrap { max-height: none; overflow: visible; } }
+table.t.rec td.n, table.t.rec th.n { text-align: right; }
+table.t.rec.prev td, table.t.rec.prev th { padding: 7px 8px; }
+table.t.rec.prev .fl { min-width: 140px; }

@@ -192,7 +192,39 @@
     }
     await XL.download(fname(`Recoupement_flux_${App.stamp()}`), [{ name: "Recoupement par flux", rows }]);
   };
-  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); renderFlux(); computeCmp(); renderCmp(); }, 120); };
+  // ---------- détail des quantités prévues (une ligne par article ou composant, OF et atelier) ----------
+  const STAT = { "Dépassement": "err", "Non compté": "err", "Écart (en moins)": "warn", "Saisie en cours": "warn", "Dans la tolérance": "ok", "Conforme": "ok" };
+  const desA = A => (Ref.idx.art.get(A) || {}).d || "";
+  let prevRows = [], prevLim = 200;
+  function computePrev() {
+    const d = Ref.detailPrevues(lignes, closed); $("#bloc-prev").classList.toggle("hidden", !d); if (!d) return;
+    prevRows = d.filter(r => r.parAtelier.some(p => vis(p.atelier))).flatMap(r => r.parAtelier.map(p => ({ r, p })));
+    const tol = String(Ref.MP.tolerance).replace(".", ",");
+    $("#prev-info").textContent = `Matières premières : prévue restante = qté prévue − qté réalisée de l'OF, tolérance de dépassement ${tol} %. Autres : qté consommée − qté réalisée. La quantité prévue restante vaut pour l'ensemble du flux : elle est comparée au total saisi dans tous ses ateliers.`;
+    const at = $("#pv-at").value, st = $("#pv-st").value;
+    $("#pv-at").innerHTML = '<option value="">Tous les ateliers</option>' + [...new Set(prevRows.map(x => x.p.atelier))].sort().map(a => `<option value="${esc(a)}">${esc(lab(a))}</option>`).join(""); $("#pv-at").value = at;
+    $("#pv-st").innerHTML = '<option value="">Tous les statuts</option>' + [...new Set([...prevRows.map(x => x.r.statut), ...(st ? [st] : [])])].sort().map(s => `<option>${esc(s)}</option>`).join(""); $("#pv-st").value = st;
+  }
+  const prevFiltre = () => { const q = $("#pv-q").value.trim().toUpperCase(), mp = $("#pv-mp").value, at = $("#pv-at").value, st = $("#pv-st").value;
+    return prevRows.filter(({ r, p }) => (!mp || r.mp) && (!at || p.atelier === at) && (!st || r.statut === st) && (!q || r.article.includes(q) || r.composant.includes(q) || r.of.includes(q))); };
+  function renderPrev() {
+    const l = prevFiltre(), n = (v, u) => v === null ? '<span class="muted">—</span>' : fmtQ(Math.round(v * 1000) / 1000);
+    $("#tb-prev").innerHTML = l.slice(0, prevLim).map(({ r, p }) => `<tr><td><span class="art">${esc(r.article)}</span><br><small class="muted">${esc(desA(r.article))}</small></td>
+      <td>${r.composant ? `<span class="art">${esc(r.composant)}</span><br><small class="muted">${esc(desA(r.composant))}</small>` : '<span class="muted">— (article de l\'OF)</span>'}</td>
+      <td class="fl">${r.ateliers.map(a => esc(lab(a))).join(" → ")}</td><td><b>${esc(r.of)}</b></td><td>${esc(lab(p.atelier))}${p.horsFlux ? ' <small class="muted">(hors flux)</small>' : ""}</td>
+      <td class="n">${n(r.prevue)}</td><td class="n">${n(r.realisee)}</td><td class="n" title="${esc(r.formule)}"><b>${n(r.reste)}</b></td><td class="n">${n(p.qte)}</td><td class="n">${n(r.vu ? r.total : null)}</td>
+      <td class="n">${r.ecart === null ? n(null) : (r.ecart > 0 ? "+" : "") + n(r.ecart)}</td><td><span class="chip ${STAT[r.statut] || ""}">${esc(r.statut)}</span></td></tr>`).join("") || '<tr><td colspan="12">Aucune ligne ne correspond aux filtres.</td></tr>';
+    $("#pv-n").textContent = fmtN(l.length) + " ligne(s)";
+    $("#pv-plus").innerHTML = l.length > prevLim ? `<button class="b">Afficher la suite (${fmtN(l.length - prevLim)} lignes)</button>` : "";
+    if ($("#pv-plus button")) $("#pv-plus button").onclick = () => { prevLim += 200; renderPrev(); };
+  }
+  ["#pv-q", "#pv-mp", "#pv-at", "#pv-st"].forEach(s => $(s).addEventListener("input", () => { prevLim = 200; renderPrev(); }));
+  $("#pv-xlsx").onclick = async () => {
+    const r3 = x => x === null ? "" : Math.round(x * 1000) / 1000;
+    await XL.download(fname(`Quantites_prevues_${App.stamp()}`), [{ name: "Quantités prévues", rows: [["Code article", "Désignation", "Composant", "Désignation du composant", "Flux", "OF", "Atelier concerné", "Hors flux", "Qté prévue", "Qté réalisée", "Qté prévue restante dans l'atelier", "Formule", "Tolérance (%)", "Qté saisie par l'atelier", "Qté totale saisie dans le flux", "Écart", "Statut"],
+      ...prevFiltre().map(({ r, p }) => [r.article, desA(r.article), r.composant, r.composant ? desA(r.composant) : "", r.ateliers.map(lab).join(" → "), r.of, lab(p.atelier), p.horsFlux ? "Oui" : "", r3(r.prevue), r3(r.realisee), r3(r.reste), r.formule, r.mp ? Ref.MP.tolerance : 0, r3(p.qte), r.vu ? r3(r.total) : "", r3(r.ecart), r.statut])] }]);
+  };
+  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); renderFlux(); computePrev(); renderPrev(); computeCmp(); renderCmp(); }, 120); };
   Store.on(base + "/remarquesFlux", v => { remarques = v || {}; refresh(); });
   Store.on(base + "/lignes", v => { lignes = v || {}; refresh(); });
   Store.on(base + "/justifs", v => { justifs = v || {}; refresh(); });

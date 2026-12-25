@@ -44,6 +44,16 @@
         if (id !== cur) acts.push(`<button class="btn small" data-a="afficher" data-id="${id}">Afficher</button>`);
         return `<tr><td><strong>${esc(m.libelle)}</strong></td><td>${fmtDay(m.dateInventaire)}</td><td>${esc(App.statutCampagne(m.statut))}</td><td>${fmtDate(m.creeLe)} <small class="muted">${esc(m.creeParNom || "")}</small></td><td>${id === cur ? '<span class="chip ok">oui</span>' : ""}</td><td class="row" style="gap:6px">${acts.join("")}</td></tr>`;
       }).join("") || `<tr><td colspan="6" class="muted">Aucune campagne. Créez-en une ci-dessous.</td></tr>`;
+      const mc = (list.find(([id]) => id === cur) || [])[1], admin = ctx.user.role === "admin";
+      Ref.setRegleMP(mc); $("#mp-camp").textContent = mc ? mc.libelle : "aucune"; $("#mp-tol").value = Ref.MP.tolerance; $("#mp-mode").value = Ref.MP.mode;
+      ["#mp-tol", "#mp-mode", "#mp-ok"].forEach(s => $(s).disabled = !admin || !mc);
+    };
+    $("#mp-form").onsubmit = async ev => {
+      ev.preventDefault();
+      const id = await Store.get("config/campagneCourante"), t = Number($("#mp-tol").value); if (!id || !(t >= 0)) return toast("Tolérance invalide.", "warn");
+      try { const m = await Store.get(`campagnes/${id}/meta`), n = Object.assign({}, m, { toleranceMP: t, articlesMP: $("#mp-mode").value });
+        await Store.set(`campagnes/${id}/meta`, n); await journal(ctx, "campagne", id, "tolérance matières premières", m, n); toast("Tolérance enregistrée : elle s'applique au prochain chargement des pages.", "ok", 6000); render(); }
+      catch (e) { toast(e.message, "err", 6000); }
     };
     $("#c-list").onclick = async ev => {
       const b = ev.target.closest("button[data-a]"); if (!b) return;

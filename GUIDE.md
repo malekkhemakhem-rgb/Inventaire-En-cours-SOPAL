@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v3.2.1 : guide de mise en service
+# Inventaire des encours SOPAL — v3.3.1 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -91,6 +91,13 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
   - Filtres : article ou OF, type de remarque, flux, lignes sans remarque.
 - **Remarques** : désactivées tant que le flux n'est pas terminé. Ensuite, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque et clique sur Enregistrer. Elle est gardée avec son nom, son atelier et la date, visible par tous sur la ligne ; enregistrer à nouveau remplace sa propre remarque, l'ancienne version restant au journal. Si un atelier est rouvert, le flux repasse en attente et les remarques déjà enregistrées sont conservées.
 - L'encours de charge (YENC-CHARG) n'est plus utilisé et a été retiré des référentiels.
+## 3 ter-a. Matières premières (composants commençant par M)
+
+- **Composant M** : qté prévue dans l'atelier = qté prévue − qté réalisée de l'OF, sans multiplier par le lien. Les autres composants gardent consommée − réalisée × lien.
+- **Article dont tous les composants commencent par M** : qté prévue = qté prévue − qté réalisée de l'OF. Un OF sans consommation déclarée est donc attendu lui aussi.
+- **Tolérance** : Administration > Campagnes > « Matières premières : tolérance de dépassement » (1,5 % par défaut, modifiable par l'administrateur seulement). Jusqu'à la tolérance incluse, la saisie est acceptée sans remarque ; au-delà, « Dépassement sur OF » à la saisie et « Dépassement » au recoupement. Le même encadré permet d'étendre la règle aux articles ayant **au moins un** composant M (ex. fonderie : lingot M + sable et résine). Le réglage appartient à la campagne affichée et s'applique au prochain chargement des pages ; le recoupement et le suivi sont alors recalculés, mais la remarque des lignes déjà enregistrées ne change pas.
+- **Suivi > Détail des quantités prévues par atelier** : une ligne par article ou composant, OF et atelier du flux, avec prévue, réalisée, prévue restante, saisie de l'atelier, total du flux, écart et statut. Par défaut, seules les matières premières sont affichées. Filtres et export Excel.
+
 ## 3 quater. Saisie : liste des OF, composants, dépassements
 
 - **Liste déroulante de l'OF** : seuls les numéros d'OF sont affichés (ni quantité prévue, ni reste, ni flux).

@@ -178,6 +178,20 @@
   // atelier concerné par l'inventaire : actif et coché « Concerné » (par défaut : oui, sauf ateliers ajoutés automatiquement « à compléter »)
   const estConcerne = a => a.actif !== false && (typeof a.inventaire === "boolean" ? a.inventaire : !a.aCompleter);
   let concernes = null;
+  // Règle matières premières (composants dont le code commence par M), réglée par l'administrateur sur la campagne
+  const MP = { tolerance: 1.5, mode: "tous" };      // mode "tous" : article dont TOUS les composants sont M ; "un" : au moins un composant M
+  function setRegleMP(c) {
+    const t = c && c.toleranceMP; MP.tolerance = typeof t === "number" && t >= 0 ? t : 1.5;
+    MP.mode = c && c.articlesMP === "un" ? "un" : "tous";
+  }
+  const estMP = C => /^M/.test(norm(C));
+  function ofMP(O) {                                // l'article de l'OF suit-il la règle matières premières ?
+    const cs = idx.comp && idx.comp.get(O); if (!cs || !cs.size) return false;
+    const l = [...cs.keys()]; return MP.mode === "un" ? l.some(estMP) : l.every(estMP);
+  }
+  const tolere = (A, O) => idx.ofKey && idx.ofKey.has(A + "|" + O) ? ofMP(O) : estMP(A);
+  // quantité au-delà de laquelle une saisie est un dépassement
+  const limiteLigne = (A, O, prevue) => prevue === null || prevue === undefined ? null : prevue * (1 + (tolere(A, O) ? MP.tolerance : 0) / 100);
   function setAteliers(list) {
     groupMap = new Map();
     concernes = list && list.length ? new Set(list.filter(estConcerne).map(a => a.code)) : null;
@@ -365,7 +379,7 @@
         if (!(idx.ofKey.has(k) || idx.lien.has(k) || idx.enc.has(k))) errors.of = "L'OF ne correspond pas à cet article";   // RG03
         else if (idx.fluxOf) {
           const fo = idx.fluxOf.get(O);
-          if (!fo) alerts.push({ code: "RG04", msg: "OF sans quantité prévue (qté consommée − qté réalisée = 0)" });
+          if (!fo) alerts.push({ code: "RG04", msg: "OF sans quantité prévue restante" });
           else if (ctx.atelier && !fo.ateliers.includes(ctx.atelier)) alerts.push({ code: "RG04", msg: "OF attendu à l'atelier " + fo.ateliers.join(", ") + " (hors flux de l'atelier)" });
         } else {
           const list = idx.ofByOF.get(O);
@@ -387,7 +401,7 @@
       // RG06 : dépassement de la qté prévue (qté consommée − qté réalisée), cumul de toutes les fiches ; sans détail ni commentaire obligatoire
       if (q > 0 && !errors.qte) {
         const prev = prevueLigne(A, O);
-        if (prev !== null) { const cum = others.reduce((s, [, l]) => s + (num(l.qte) || 0), 0) + q; if (cum > prev + 1e-6) alerts.push({ code: "RG06", msg: "Dépassement sur OF" }); }
+        if (prev !== null) { const cum = others.reduce((s, [, l]) => s + (num(l.qte) || 0), 0) + q; if (cum > limiteLigne(A, O, prev) + 1e-6) alerts.push({ code: "RG06", msg: "Dépassement sur OF" }); }
       }
       // RG09
       const e = idx.enc.get(k);
@@ -436,6 +450,7 @@
     const oi = idx.ofKey && idx.ofKey.get(A + "|" + O), comps = idx.comp && idx.comp.get(O);
     const r6 = x => Math.round(x * 1e6) / 1e6;
     if (oi) {
+      if (ofMP(O)) return { q: r6(Math.max(0, (oi.qte || 0) - (oi.realise || 0))), source: "prévue − réalisée (matières premières)", qteOF: oi.qte };
       let lance = null;
       if (comps && oi.qte) for (const ci of comps.values()) if (ci.besoin > 0) { const l = ci.besoin / oi.qte, v = (ci.consommee || 0) / l; if (lance === null || v > lance) lance = v; }
       if (lance !== null) return { q: r6(Math.max(0, lance - (oi.realise || 0))), source: "consommée − réalisée", qteOF: oi.qte };
@@ -477,7 +492,7 @@
         for (const [A, ma] of m) {
           for (const a of ma.keys()) ou.add(a);
           const qte = r6([...ma.values()].reduce((s, x) => s + x, 0)), prevue = A === fo.article ? fo.prevue : prevueLigne(A, O);
-          articles.push({ article: A, pf: A === fo.article, qte, prevue, parAtelier: [...ma.entries()].map(([a, q]) => ({ atelier: a, qte: r6(q) })) });
+          articles.push({ article: A, pf: A === fo.article, qte, prevue, limite: limiteLigne(A, O, prevue), parAtelier: [...ma.entries()].map(([a, q]) => ({ atelier: a, qte: r6(q) })) });
         }
         articles.sort((a, b) => (b.pf - a.pf) || a.article.localeCompare(b.article));
         const pf = articles.find(x => x.pf), compte = f.ateliers.some(a => [...m.values()].some(ma => ma.has(a)));
@@ -504,7 +519,7 @@
     const ajoute = (O, pfA, key, ats, x, type) => { const A = x ? x.article : pfA, pf = A === pfA;
       const r = { id: pf ? O : O + "|" + A, of: O, article: A, pf, key, ateliers: ats, type, total: x ? x.qte : 0, prevue: x ? x.prevue : null, parAtelier: parAt(ats, x) };
       detail.push(r); if (type === "nc" || type === "dep") rows.push(r); return r; };
-    const juge = x => x.prevue === null ? "compte" : x.qte > x.prevue + 1e-6 ? "dep" : x.qte < x.prevue - 1e-6 ? "moins" : "compte";
+    const juge = x => x.prevue === null ? "compte" : x.qte > x.limite + 1e-6 ? "dep" : x.qte < x.prevue - 1e-6 ? "moins" : "compte";
     for (const f of rec.values()) for (const o of f.ofs) {
       if (!pret(f.key, f.ateliers)) continue;
       const pf = o.articles.find(x => x.pf);
@@ -521,10 +536,37 @@
       const o = idx.ofByOF.get(O)[0]; let ats = idx.fluxArticle(o.article, O, o.atelier)[0];
       if (!ats.length) ats = [...new Set([...m.values()].flatMap(ma => [...ma.keys()]))];
       const key = ats.join(" → "); if (!pret(key, ats)) continue;
-      for (const [A, ma] of m) { const x = { article: A, prevue: prevueLigne(A, O), qte: Math.round([...ma.values()].reduce((s, v) => s + v, 0) * 1e6) / 1e6, parAtelier: [...ma].map(([a, q]) => ({ atelier: a, qte: Math.round(q * 1e6) / 1e6 })) };
+      for (const [A, ma] of m) { const pv = prevueLigne(A, O), x = { article: A, prevue: pv, limite: limiteLigne(A, O, pv), qte: Math.round([...ma.values()].reduce((s, v) => s + v, 0) * 1e6) / 1e6, parAtelier: [...ma].map(([a, q]) => ({ atelier: a, qte: Math.round(q * 1e6) / 1e6 })) };
         ajoute(O, o.article, key, ats, x, juge(x)); }
     }
     return { rows, detail, attente: [...attente.values()], termines };
+  }
+
+  // Détail des quantités prévues (page Suivi) : une entrée par article de l'OF et par composant, avec les saisies de chaque atelier du flux
+  function detailPrevues(lines, estTermine) {
+    if (!idx.flux) return null;
+    const r6 = x => Math.round(x * 1e6) / 1e6, saisi = new Map(), out = [];
+    for (const l of Object.values(lines || {})) if (!l.supprime && !l.sansOF && l.of && l.article) {
+      const O = norm(l.of), A = norm(l.article); if (!saisi.has(O)) saisi.set(O, new Map());
+      const m = saisi.get(O); if (!m.has(A)) m.set(A, new Map()); const ma = m.get(A); ma.set(l.atelier, (ma.get(l.atelier) || 0) + (num(l.qte) || 0)); }
+    const ofs = new Set([...idx.fluxOf.keys(), ...[...saisi.keys()].filter(O => (idx.ofByOF.get(O) || []).length)]);
+    for (const O of ofs) {
+      const fo = idx.fluxOf.get(O), o = fo ? { article: fo.article } : idx.ofByOF.get(O)[0], A = o.article, m = saisi.get(O) || new Map(), oi = idx.ofKey.get(A + "|" + O) || {};
+      let ats = fo ? fo.ateliers : idx.fluxArticle(A, O, o.atelier)[0];
+      if (!ats.length) ats = [...new Set([...m.values()].flatMap(ma => [...ma.keys()]))];
+      const fini = ats.every(estTermine), key = ats.join(" → "), artMP = ofMP(O), ofVu = m.size > 0;
+      const ajoute = (C, prevue, realisee, reste, formule, mp) => {
+        const ma = m.get(C || A) || new Map(), total = r6([...ma.values()].reduce((s, x) => s + x, 0)), limite = limiteLigne(C || A, O, reste), vu = ma.size > 0;
+        const statut = vu && total > limite + 1e-6 ? "Dépassement" : vu && total > reste + 1e-6 ? "Dans la tolérance" : vu && Math.abs(total - reste) <= 1e-6 ? "Conforme"
+          : !fini ? (vu ? "Saisie en cours" : "Non saisi") : vu ? "Écart (en moins)" : reste <= 0 ? "Rien à compter" : ofVu || C ? "Non saisi" : "Non compté";
+        out.push({ of: O, article: A, composant: C, key, ateliers: ats, prevue: r6(prevue), realisee: r6(realisee), reste: r6(reste), formule, mp, total, vu, fini, ecart: vu || statut === "Non compté" ? r6(total - reste) : null, statut,
+          parAtelier: [...ats.map(a => ({ atelier: a, qte: ma.has(a) ? r6(ma.get(a)) : null, horsFlux: false })), ...[...ma].filter(([a]) => !ats.includes(a)).map(([a, q]) => ({ atelier: a, qte: r6(q), horsFlux: true }))] });
+      };
+      const p = prevueFlux(O, A); ajoute("", oi.qte || 0, oi.realise || 0, p.q, p.source, artMP);
+      for (const C of (idx.comp.get(O) || new Map()).keys()) { const c = attenduComposant(O, C);
+        ajoute(C, c.mp ? oi.qte || 0 : c.besoin || 0, c.mp ? oi.realise || 0 : c.realiseLien, Math.max(0, c.attendu), c.mp ? "prévue − réalisée (matière première)" : "consommée − réalisée × lien", c.mp); }
+    }
+    return out.sort((a, b) => a.article.localeCompare(b.article) || a.of.localeCompare(b.of) || a.composant.localeCompare(b.composant));
   }
 
   // OF en cours possibles pour un article (OF attendus + stock encours X3 + liens article / OF), atelier de la fiche en premier
@@ -533,8 +575,11 @@
     const ci = idx.comp && idx.comp.get(O) && idx.comp.get(O).get(C); if (!ci) return null;
     const pf = idx.ofKey && idx.ofKey.get(ci.parent + "|" + O) || {};
     const lien = pf.qte > 0 && ci.besoin != null ? ci.besoin / pf.qte : 1;
-    const realiseLien = (pf.realise || 0) * lien;
-    return { parent: ci.parent, besoin: ci.besoin, consommee: ci.consommee || 0, lien, realiseLien, attendu: (ci.consommee || 0) - realiseLien };
+    const realiseLien = (pf.realise || 0) * lien, mp = estMP(C);
+    // matière première : qté prévue − qté réalisée de l'OF, sans le lien ; autre composant : consommée − réalisée × lien
+    const attendu = mp ? (pf.qte || 0) - (pf.realise || 0) : (ci.consommee || 0) - realiseLien;
+    return { parent: ci.parent, besoin: ci.besoin, consommee: ci.consommee || 0, lien, realiseLien, mp,
+      attendu, limite: limiteLigne(C, O, Math.max(0, attendu)) };
   }
   // opts.composants === false (atelier sans assemblage) : seulement les OF de l'article lui-même,
   // pas les OF des produits finis dont l'article est un composant
@@ -581,5 +626,5 @@
     return out;
   }
 
-  window.Ref = { estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  window.Ref = { MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
 })();

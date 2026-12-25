@@ -326,8 +326,8 @@
         <span>Lot <b>${esc(v.lot || "—")}</b> · Emplacement <b>${esc(v.emplacement || "—")}</b></span></div>
       <p class="muted" style="margin:6px 0">Indiquez la quantité de chaque composant présent dans votre atelier pour cet OF. Laissez vide les composants absents.</p>
       <div class="tbl-wrap" style="max-height:52vh"><table class="t"><thead><tr><th class="l">Composant</th><th class="l">Désignation</th><th>Qté présente<br>dans l'atelier</th><th class="n">Écart</th><th>Unité</th>${ro ? "" : "<th>Retirer</th>"}</tr></thead><tbody>
-      ${comps.map(c => { const ex = mine.find(([, l]) => Ref.norm(l.article) === c.C), att = r3(c.attendu), au = autres(c.C);
-        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}" data-att="${Math.max(0, att) - au}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
+      ${comps.map(c => { const ex = mine.find(([, l]) => Ref.norm(l.article) === c.C), au = autres(c.C);
+        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}" data-att="${c.limite - au}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
           <td>${Ref.idx.excl && Ref.idx.excl.has(c.C) && !ex ? `<span class="muted" title="Article exclu de l'inventaire">Exclu : ${esc(Ref.idx.excl.get(c.C))}</span><input data-k="q" type="hidden" value="">` : `<input data-k="q" inputmode="decimal" style="width:90px;text-align:right" value="${ex ? esc(ex[1].qte) : ""}" ${ro || !c.d ? "disabled" : ""}>`}<div class="cmsg"></div></td><td class="ecart"></td>
           <td><select data-k="u" ${ro ? "disabled" : ""}>${uopt(ex ? ex[1].unite : (CFG.UNITES.includes(c.u) ? c.u : "UN"))}</select></td>
           ${ro ? "" : `<td><button class="delete-button" data-act="rm" title="Retirer ce composant de la liste${ex ? " (sa ligne sera supprimée de la fiche)" : ""}">🗑️</button></td>`}</tr>`; }).join("")}

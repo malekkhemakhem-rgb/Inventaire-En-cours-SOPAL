@@ -43,6 +43,23 @@
   </div>
   </div>
 
+  <div id="bloc-prev" class="hidden">
+  <h3>Détail des quantités prévues par atelier</h3>
+  <div class="box">
+    <div class="muted" style="margin-bottom:8px" id="prev-info"></div>
+    <div class="rec-filtres">
+      <input id="pv-q" placeholder="Article, composant ou OF" aria-label="Article, composant ou OF">
+      <select id="pv-mp" aria-label="Lignes affichées"><option value="mp">Matières premières (M)</option><option value="">Tous les articles et composants</option></select>
+      <select id="pv-at" aria-label="Atelier"></select>
+      <select id="pv-st" aria-label="Statut"></select>
+      <span class="muted fin" id="pv-n"></span>
+      <button class="b" id="pv-xlsx">📥 Télécharger Excel</button>
+    </div>
+    <div class="rec-wrap"><table class="t rec prev"><thead><tr><th>Code article</th><th>Composant</th><th>Flux</th><th>OF</th><th>Atelier concerné</th><th class="n">Qté prévue</th><th class="n">Qté réalisée</th><th class="n">Prévue restante<br>dans l'atelier</th><th class="n">Qté saisie<br>par l'atelier</th><th class="n">Total saisi<br>dans le flux</th><th class="n">Écart</th><th>Statut</th></tr></thead><tbody id="tb-prev"></tbody></table></div>
+    <div id="pv-plus" style="text-align:center;margin-top:8px"></div>
+  </div>
+  </div>
+
   <h3>Composants sans OF par Atelier</h3>
   <div class="box">
     <div class="tools"><span class="left muted">Nombre de lignes saisies sans OF de destination.</span><button class="b" id="download-sans-of">📥 Télécharger Excel</button></div>
