@@ -316,7 +316,6 @@
     const r3 = n => Math.round(n * 1000) / 1000;
     const comps = [...Ref.idx.comp.get(O).entries()].map(([C, x]) => ({ C, ...x, ...Ref.attenduComposant(O, C), d: (Ref.idx.art.get(C) || {}).d || "", u: (Ref.idx.art.get(C) || {}).u || "" }));
     const mine = Object.entries(allLines).filter(([, l]) => l.fiche === fid && !l.supprime && !l.sansOF && Ref.norm(l.of) === O && fid);
-    const autres = C => Object.values(allLines).filter(l => !l.supprime && !l.sansOF && Ref.norm(l.of) === O && Ref.norm(l.article) === C && l.fiche !== fid).reduce((s, l) => s + (Ref.num(l.qte) || 0), 0);
     const ro = !editable();
     let dlg = $("#dlg-comp"); if (!dlg) { dlg = h('<dialog id="dlg-comp" class="dlg-comp"></dialog>'); document.body.appendChild(dlg); }
     const uopt = sel => CFG.UNITES.map(x => `<option ${x === sel ? "selected" : ""}>${x}</option>`).join("");
@@ -326,8 +325,8 @@
         <span>Lot <b>${esc(v.lot || "—")}</b> · Emplacement <b>${esc(v.emplacement || "—")}</b></span></div>
       <p class="muted" style="margin:6px 0">Indiquez la quantité de chaque composant présent dans votre atelier pour cet OF. Laissez vide les composants absents.</p>
       <div class="tbl-wrap" style="max-height:52vh"><table class="t"><thead><tr><th class="l">Composant</th><th class="l">Désignation</th><th>Qté présente<br>dans l'atelier</th><th class="n">Écart</th><th>Unité</th>${ro ? "" : "<th>Retirer</th>"}</tr></thead><tbody>
-      ${comps.map(c => { const ex = mine.find(([, l]) => Ref.norm(l.article) === c.C), au = autres(c.C);
-        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}" data-att="${c.limite - au}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
+      ${comps.map(c => { const ex = mine.find(([, l]) => Ref.norm(l.article) === c.C);
+        return `<tr data-c="${esc(c.C)}" data-id="${ex ? ex[0] : ""}"><td class="l"><b>${esc(c.C)}</b></td><td class="l">${esc(c.d) || '<span class="chip warn">inconnu des articles</span>'}</td>
           <td>${Ref.idx.excl && Ref.idx.excl.has(c.C) && !ex ? `<span class="muted" title="Article exclu de l'inventaire">Exclu : ${esc(Ref.idx.excl.get(c.C))}</span><input data-k="q" type="hidden" value="">` : `<input data-k="q" inputmode="decimal" style="width:90px;text-align:right" value="${ex ? esc(ex[1].qte) : ""}" ${ro || !c.d ? "disabled" : ""}>`}<div class="cmsg"></div></td><td class="ecart"></td>
           <td><select data-k="u" ${ro ? "disabled" : ""}>${uopt(ex ? ex[1].unite : (CFG.UNITES.includes(c.u) ? c.u : "UN"))}</select></td>
           ${ro ? "" : `<td><button class="delete-button" data-act="rm" title="Retirer ce composant de la liste${ex ? " (sa ligne sera supprimée de la fiche)" : ""}">🗑️</button></td>`}</tr>`; }).join("")}
@@ -337,12 +336,12 @@
     const checkQ = tr => {
       $(".ecart", tr).textContent = "";
       if (tr.dataset.removed === "1") { $(".cmsg", tr).innerHTML = tr.dataset.id ? '<span class="a">Ligne supprimée de la fiche à l\'enregistrement</span>' : ""; return true; }
-      const i = $("input[data-k=q]", tr), u = $("select[data-k=u]", tr).value, raw = i.value.trim(), q = Ref.num(raw), m = $(".cmsg", tr), att = +tr.dataset.att;
+      const i = $("input[data-k=q]", tr), u = $("select[data-k=u]", tr).value, raw = i.value.trim(), q = Ref.num(raw), m = $(".cmsg", tr);
       let err = "", warn = "";
       if (raw) {
         if (q === null || !/^\s*\d+([.,]\d+)?\s*$/.test(raw)) err = "Nombre attendu"; else if (q <= 0) err = "Doit être positif";
         else if (!Number.isInteger(q) && !CFG.UNITES_DECIMALES.includes(u)) err = "Décimales en " + CFG.UNITES_DECIMALES.join(", ") + " seulement";
-        else if (q > att + 1e-6) $(".ecart", tr).innerHTML = '<span class="dep">Dépassement sur OF</span>';
+        else { const d = Ref.depassement(tr.dataset.c, O, q, u, allLines, tr.dataset.id || null); if (d) $(".ecart", tr).innerHTML = `<span class="dep">${esc(d)}</span>`; }
       }
       i.classList.toggle("error", !!err); m.innerHTML = err ? `<span class="e">${err}</span>` : warn ? `<span class="a">${warn}</span>` : "";
       return !err;

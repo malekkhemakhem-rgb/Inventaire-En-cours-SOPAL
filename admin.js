@@ -51,8 +51,8 @@
     $("#mp-form").onsubmit = async ev => {
       ev.preventDefault();
       const id = await Store.get("config/campagneCourante"), t = Number($("#mp-tol").value); if (!id || !(t >= 0)) return toast("Tolérance invalide.", "warn");
-      try { const m = await Store.get(`campagnes/${id}/meta`), n = Object.assign({}, m, { toleranceMP: t, articlesMP: $("#mp-mode").value });
-        await Store.set(`campagnes/${id}/meta`, n); await journal(ctx, "campagne", id, "tolérance matières premières", m, n); toast("Tolérance enregistrée : elle s'applique au prochain chargement des pages.", "ok", 6000); render(); }
+      try { const m = await Store.get(`campagnes/${id}/meta`), n = Object.assign({}, m, { conversionLien: null, toleranceMP: t, articlesMP: $("#mp-mode").value });
+        await Store.set(`campagnes/${id}/meta`, n); await journal(ctx, "campagne", id, "règles matières premières et cumul", m, n); toast("Réglages enregistrés : ils s'appliquent au prochain chargement des pages.", "ok", 6000); render(); }
       catch (e) { toast(e.message, "err", 6000); }
     };
     $("#c-list").onclick = async ev => {

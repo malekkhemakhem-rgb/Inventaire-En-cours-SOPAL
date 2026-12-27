@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v3.3.1 : guide de mise en service
+# Inventaire des encours SOPAL — v3.4.1 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -87,22 +87,29 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
   - Rien n'est calculé pour un flux tant que **tous** ses ateliers concernés n'ont pas terminé : le flux occupe une ligne grisée en bas du tableau, avec l'état de chaque atelier. La page se met à jour en direct.
   - « OF non compté – À vérifier ! » : OF attendu, saisi dans aucun atelier de son flux.
   - « Dépassement » : pour le même article et le même OF, le **cumul** des quantités saisies dans tous les ateliers dépasse la qté prévue. La quantité totale et la quantité de chaque atelier du flux sont affichées ; une saisie faite dans un atelier hors du flux est ajoutée au total et signalée « (hors flux) ». Un OF en cours sans qté prévue (consommé = réalisé) mais saisi est aussi un dépassement.
-  - Les écarts en moins ne sont pas dans le tableau : ils figurent dans l'export Excel, feuille « Détail tous les OF ».
+  - « Écart de x % par rapport à la quantité prévue » : la quantité totale saisie est inférieure à la qté prévue.
   - Filtres : article ou OF, type de remarque, flux, lignes sans remarque.
 - **Remarques** : désactivées tant que le flux n'est pas terminé. Ensuite, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque et clique sur Enregistrer. Elle est gardée avec son nom, son atelier et la date, visible par tous sur la ligne ; enregistrer à nouveau remplace sa propre remarque, l'ancienne version restant au journal. Si un atelier est rouvert, le flux repasse en attente et les remarques déjà enregistrées sont conservées.
 - L'encours de charge (YENC-CHARG) n'est plus utilisé et a été retiré des référentiels.
 ## 3 ter-a. Matières premières (composants commençant par M)
 
 - **Composant M** : qté prévue dans l'atelier = qté prévue − qté réalisée de l'OF, sans multiplier par le lien. Les autres composants gardent consommée − réalisée × lien.
-- **Article dont tous les composants commencent par M** : qté prévue = qté prévue − qté réalisée de l'OF. Un OF sans consommation déclarée est donc attendu lui aussi.
-- **Tolérance** : Administration > Campagnes > « Matières premières : tolérance de dépassement » (1,5 % par défaut, modifiable par l'administrateur seulement). Jusqu'à la tolérance incluse, la saisie est acceptée sans remarque ; au-delà, « Dépassement sur OF » à la saisie et « Dépassement » au recoupement. Le même encadré permet d'étendre la règle aux articles ayant **au moins un** composant M (ex. fonderie : lingot M + sable et résine). Le réglage appartient à la campagne affichée et s'applique au prochain chargement des pages ; le recoupement et le suivi sont alors recalculés, mais la remarque des lignes déjà enregistrées ne change pas.
-- **Suivi > Détail des quantités prévues par atelier** : une ligne par article ou composant, OF et atelier du flux, avec prévue, réalisée, prévue restante, saisie de l'atelier, total du flux, écart et statut. Par défaut, seules les matières premières sont affichées. Filtres et export Excel.
+- **Article dont tous les composants, hors post-consommation, commencent par M** : qté prévue = qté prévue − qté réalisée de l'OF. Un OF sans consommation déclarée est donc attendu lui aussi.
+- **Tolérance** : Administration > Campagnes > « Matières premières et cumul des quantités » (1,5 % par défaut, modifiable par l'administrateur seulement). Jusqu'à la tolérance incluse, la saisie est acceptée sans remarque ; au-delà, « Dépassement de x % sur OF » à la saisie et « Dépassement » au recoupement. Le même encadré permet d'étendre la règle aux articles ayant **au moins un** composant M. Le réglage appartient à la campagne affichée et s'applique au prochain chargement des pages ; le recoupement et le suivi sont alors recalculés, mais la remarque des lignes déjà enregistrées ne change pas.
+- **Suivi > Détail des quantités prévues par atelier** : une ligne par article, OF et atelier du flux, avec ses composants dans la même ligne quand leurs quantités sont identiques (un composant a sa propre ligne si ses quantités diffèrent ou s'il a été saisi). Les composants post-consommation (référentiel Articles exclus) n'y figurent pas. Colonnes : prévue, réalisée, prévue restante, saisie de l'atelier, total du flux, écart et statut. Par défaut, seules les matières premières sont affichées. Filtres et export Excel.
+
+## 3 ter-b. Cumul composant / article transformé, dépassements et écarts
+
+- **Cumul** : dans un même OF, l'article de l'OF et son composant avant transformation (codes différents) forment une seule quantité, tous ateliers confondus. Le composant concerné est le seul composant de l'OF hors post-consommation, sinon le seul composant de même racine (4 premiers caractères) que l'article. Les autres composants d'un assemblage ne sont pas additionnés : chacun est comparé à sa propre quantité prévue.
+- **Unités** : même unité (celle des lignes saisies) = addition directe. Unités différentes = quantité du composant **÷ lien** (lien = qté besoin ÷ qté prévue de l'OF, soit la quantité de composant pour une pièce) avant l'addition. Exemple : 1,5 barre ÷ 0,015 = 100 pièces.
+- **Dépassement** : « Dépassement de 3,2 % sur OF », calculé par rapport à la qté prévue après cumul et conversion ; affiché à la saisie et au recoupement. La remarque d'une ligne enregistrée garde le pourcentage du moment de la saisie ; le recoupement recalcule toujours.
+- **Écart en moins** : « Écart de 8 % par rapport à la quantité prévue », affiché au recoupement quand tous les ateliers du flux ont terminé, et dans le Suivi.
 
 ## 3 quater. Saisie : liste des OF, composants, dépassements
 
 - **Liste déroulante de l'OF** : seuls les numéros d'OF sont affichés (ni quantité prévue, ni reste, ni flux).
 - **Article parent** (article dont l'OF a des composants dans YListOFFerm) : dans tous les ateliers, le choix de l'OF ouvre automatiquement la fenêtre des composants (bouton « 🧩 Composants de l'OF » pour la rouvrir). Colonnes : Composant, Désignation, Qté présente dans l'atelier, Écart, Unité, Retirer. Aucune quantité de l'OF n'est affichée.
-- **Dépassement** : si la quantité saisie (cumul de toutes les fiches pour le même article et le même OF) dépasse la quantité prévue — qté consommée − qté réalisée pour l'article de l'OF, qté consommée − qté réalisée × lien pour un composant — « Dépassement sur OF » s'affiche en rouge (dans la remarque de la ligne, ou dans la colonne Écart de la fenêtre des composants). Le détail des quantités n'est pas affiché et le commentaire n'est pas obligatoire ; la ligne s'enregistre normalement.
+- **Dépassement** : si la quantité saisie (cumul de toutes les fiches pour le même article et le même OF) dépasse la quantité prévue — qté consommée − qté réalisée pour l'article de l'OF, qté consommée − qté réalisée × lien pour un composant — « Dépassement de x % sur OF » s'affiche en rouge (dans la remarque de la ligne, ou dans la colonne Écart de la fenêtre des composants). Le détail des quantités n'est pas affiché et le commentaire n'est pas obligatoire ; la ligne s'enregistre normalement.
 - **Mes saisies précédentes** : affiche directement toutes les lignes saisies (toutes fiches confondues, les plus récentes en premier), avec poste, lot, emplacement, article, OF, quantité, remarque et commentaire ; un champ filtre la liste, et « Ouvrir la fiche » rouvre la fiche d'une ligne pour la modifier.
 - Le contrôle final des dépassements se fait sur la page **Recoupement**, sur le cumul de tous les ateliers.
 

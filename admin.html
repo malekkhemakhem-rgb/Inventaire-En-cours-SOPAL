@@ -35,8 +35,8 @@
         <label class="f">Date de l'inventaire<input id="c-date" type="date" required></label>
         <button class="btn primary" type="submit">Créer (en préparation)</button>
       </form></div>
-    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Matières premières : tolérance de dépassement</h3>
-      <p class="muted" style="margin-top:0">Composants dont le code commence par M. Qté prévue dans l'atelier = qté prévue − qté réalisée de l'OF. Un dépassement inférieur ou égal à la tolérance est accepté sans remarque ; au-delà, il est signalé « Dépassement ». Réglage de la campagne affichée : <b id="mp-camp"></b>.</p>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Matières premières et cumul des quantités</h3>
+      <p class="muted" style="margin-top:0">Composants dont le code commence par M. Qté prévue dans l'atelier = qté prévue − qté réalisée de l'OF. Un dépassement inférieur ou égal à la tolérance est accepté sans remarque ; au-delà, il est signalé « Dépassement ». Un composant saisi dans une autre unité que son article est converti par ÷ lien avant le cumul. Réglage de la campagne affichée : <b id="mp-camp"></b>.</p>
       <form id="mp-form" class="row" style="align-items:flex-end">
         <label class="f">Tolérance (%)<input id="mp-tol" type="number" min="0" max="100" step="0.1" required style="width:110px"></label>
         <label class="f">Articles suivant cette règle<select id="mp-mode"><option value="tous">Tous leurs composants commencent par M</option><option value="un">Au moins un composant commence par M</option></select></label>
