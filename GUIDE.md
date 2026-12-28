@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v3.4.1 : guide de mise en service
+# Inventaire des encours SOPAL — v4.1.0 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -36,7 +36,7 @@ La version livrée pour GitHub est déjà réglée en `MODE: "firebase"` sur le 
 2. Dans le dépôt : Add file > Upload files > « choose your files » > sélectionner **tous les fichiers** du dossier du site (Ctrl+A, 23 fichiers : pages .html, scripts .js, style.css, logo.png, fond.jpg, database.rules.json, GUIDE.md, README.md), puis Commit changes. Le site n'a aucun sous-dossier : tous les fichiers sont au même niveau.
 3. Settings > Pages > Build and deployment > Source : « Deploy from a branch », branche `main`, dossier `/ (root)` > Save. Après 1 à 2 minutes, le site est à l'adresse `https://<votre-compte>.github.io/inventaire-encours-sopal/`.
 4. **Immédiatement** après la mise en ligne, ouvrir l'adresse et faire l'initialisation (§1, étapes 2 à 4) : tant qu'elle n'est pas faite, la première personne connectée devient administrateur.
-5. Importer les référentiels X3 (§3), y compris les articles exclus (fichier `Articles_exclus_v1.xlsx` fourni si vous n'avez pas d'extraction plus récente).
+5. Importer les référentiels X3 en une fois (§3) : YListOFFerm, YITMMASTER et une gamme par site.
 
 Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt GitHub ; la nouvelle version est en ligne en 1 à 2 minutes (recharger avec Ctrl+F5).
 
@@ -60,7 +60,13 @@ Mettre à jour le site : modifier ou redéposer les fichiers dans le dépôt Git
 
 ## 3. Mettre à jour les données X3
 
-Administration > Référentiels X3 > Importer, pour chacun des référentiels : articles, OF en cours (état X3 YListOFFerm : OF, composants, qtés consommées et réalisées), gamme de fabrication (flux des articles), stock encours, articles exclus.
+Administration > Référentiels X3 > **Import en masse** : choisissez tous les fichiers à la fois (ou déposez-les). Le site reconnaît chaque fichier, son site et sa date d'extraction ; corrigez si besoin, puis « Importer les N fichiers prêts ». Un fichier à compléter ou non reconnu reste dans la liste sans bloquer les autres. Trois états :
+
+- **YListOFFerm** : un seul fichier pour tous les sites (colonne G « Site de prod. »). Il remplace les OF de tous les sites ; une confirmation est demandée si un site actuel n'y est plus.
+- **YITMMASTER** : codes et désignations des articles, et articles exclus, par site. Il remplace les référentiels Articles et Articles exclus.
+- **Gamme de fabrication (GAMMEFAB)** : un fichier par site.
+
+Le bouton « Importer » de chaque référentiel reste utile pour associer les colonnes à la main (fichier d'un autre format).
 
 - Formats acceptés : Excel `.xls` (export X3 / Crystal) ou `.xlsx`, ou CSV (séparateur `;` ou `,`). Une ligne de titre au-dessus des en-têtes est ignorée.
 - Plusieurs fichiers peuvent être choisis en une fois (Ctrl+clic dans la fenêtre de choix, par exemple l'encours de charge extrait en plusieurs fois) : leurs lignes sont mises bout à bout, les colonnes des fichiers suivants sont recalées sur les en-têtes du premier, et une ligne identique présente dans deux fichiers n'est gardée qu'une fois. L'import remplace tout le référentiel : choisir tous les fichiers ensemble.
@@ -72,7 +78,6 @@ Administration > Référentiels X3 > Importer, pour chacun des référentiels : 
 - Les OF d'un centre de charge sont rattachés à l'atelier qui le regroupe ; les centres rattachés à aucun atelier sont ajoutés comme ateliers « à compléter » (à ajouter au N° d'un atelier existant, ou à désactiver pour les masquer du Suivi).
 - Le bouton « Modèle Excel » donne les colonnes attendues. Les colonnes d'un export X3 sont associées automatiquement quand leur nom est reconnu, sinon à la main.
 - La version GitHub ne contient aucune donnée intégrée : tant qu'un référentiel n'est pas importé, il est vide (la version de démonstration utilise encore les données de la v1 du 8 janvier 2026).
-- Le stock encours doit être figé à la date de l'inventaire : son import est bloqué une fois les comptages commencés, sauf confirmation explicite.
 
 ## 3 ter. Flux de fabrication (gamme GAMMEFAB) et recoupement par flux
 
@@ -91,6 +96,21 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
   - Filtres : article ou OF, type de remarque, flux, lignes sans remarque.
 - **Remarques** : désactivées tant que le flux n'est pas terminé. Ensuite, chaque superviseur d'un atelier du flux (et l'administrateur) saisit sa remarque et clique sur Enregistrer. Elle est gardée avec son nom, son atelier et la date, visible par tous sur la ligne ; enregistrer à nouveau remplace sa propre remarque, l'ancienne version restant au journal. Si un atelier est rouvert, le flux repasse en attente et les remarques déjà enregistrées sont conservées.
 - L'encours de charge (YENC-CHARG) n'est plus utilisé et a été retiré des référentiels.
+## 3 bis-a. Gestion multi-sites
+
+- **Site d'un OF** : colonne G « Site de prod. » de YListOFFerm. Il décide des ateliers, de la gamme, des quantités et des exclusions appliquées à l'OF.
+- **Un référentiel par site** : les données sont rangées site par site. Un import de YITMMASTER ou de gamme ne modifie que les sites qu'il contient.
+  - YListOFFerm et YITMMASTER contiennent une colonne Site : un seul fichier suffit pour tous les sites.
+  - Gamme : un fichier par site. Le site annoncé dans le fichier (« Borne de site du : SO1 au : SO1 ») est proposé ; un choix différent est refusé.
+  - Importer depuis la ligne d'un site ne garde que les lignes de ce site.
+- **YITMMASTER** : A = article, B = désignation, C = site, S = type. « Post-consommation » : refusé sur ce site. « Immédiat » : à inventorier. Tout autre type (« Pas de gestion ») est traité comme à inventorier. Sur une ligne sans OF, le site est celui de l'atelier.
+- **Article absent de YITMMASTER** : accepté s'il figure dans YListOFFerm pour ce site, mais sans désignation ni exclusion. L'export YITMMASTER doit donc couvrir tous les sites inventoriés.
+- **Unité** : YITMMASTER n'a pas de colonne unité ; la saisie propose UN, à changer si besoin (BA, KG, M pour la matière première). Une colonne unité ajoutée à l'état peut être associée avec le bouton « Importer ».
+- **Ateliers** : un numéro de centre (13, 16, 22…) existe sur plusieurs sites. Il ne vaut que pour les sites écrits dans Administration > Ateliers > Site(s) X3 (« SO1 » ou « SO1, SO2 » ; vide = tous). Pour les autres sites, l'import de YListOFFerm crée un atelier à part, par exemple « 13-DZ1 », « à compléter » et non concerné par l'inventaire tant que la case n'est pas cochée. Un code propre à un site (SGUSI, APASS…) désigne toujours le même atelier.
+- **Site sans gamme** : ses OF gardent le centre de charge de YListOFFerm.
+- **Anciens imports** : utilisés tant que le nouveau fichier correspondant n'est pas importé (l'ancienne gamme : pour SO1). Ensuite, le bouton « Les supprimer de la base » efface ceux qui ne servent plus.
+- **Stock encours X3** : supprimé, avec la comparaison physique / informatique du Suivi et l'alerte « manque saisie MAG » qui en dépendaient.
+
 ## 3 ter-a. Matières premières (composants commençant par M)
 
 - **Composant M** : qté prévue dans l'atelier = qté prévue − qté réalisée de l'OF, sans multiplier par le lien. Les autres composants gardent consommée − réalisée × lien.
@@ -113,7 +133,7 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
 - **Mes saisies précédentes** : affiche directement toutes les lignes saisies (toutes fiches confondues, les plus récentes en premier), avec poste, lot, emplacement, article, OF, quantité, remarque et commentaire ; un champ filtre la liste, et « Ouvrir la fiche » rouvre la fiche d'une ligne pour la modifier.
 - Le contrôle final des dépassements se fait sur la page **Recoupement**, sur le cumul de tous les ateliers.
 
-- Liste déroulante de l'OF : dans un atelier sans assemblage, seuls les OF dont l'article saisi est le produit sont proposés ; sont masqués les OF des produits finis dont il est composant (même connus seulement par le stock encours X3) et les OF attendus uniquement dans un atelier d'assemblage (13, 17…). Dans un atelier d'assemblage, tous restent proposés.
+- Liste déroulante de l'OF : dans un atelier sans assemblage, seuls les OF dont l'article saisi est le produit sont proposés ; sont masqués les OF des produits finis dont il est composant et les OF attendus uniquement dans un atelier d'assemblage (13, 17…). Dans un atelier d'assemblage, tous restent proposés.
 - Liste déroulante de l'OF : flux et qté prévue de chaque OF ; une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) » ; un OF sans qté prévue porte « OF sans quantité prévue ».
 - Sans gamme, les OF attendus restent ceux de YListOFFerm, avec l'ancien fonctionnement de Terminer saisie (OF manquants de l'atelier à justifier).
 
@@ -135,7 +155,7 @@ L'administrateur peut saisir pour le compte de n'importe quel atelier : Fiche d'
 | `index.html` | Connexion, initialisation, changement de mot de passe |
 | `inventaire.html`, `inventaire.js` | Fiche d'inventaire (format v1) : saisie contrôlée, composants sans OF, Enregistrer, Terminer saisie (OF manquants, justification, clôture), Mes saisies précédentes, impression, Excel |
 | `recoupement.html`, `recoupement.js` | Recoupement centralisé : tableau unique des OF non comptés et des dépassements (cumul des ateliers du flux), remarques des superviseurs |
-| `suivi.html`, `suivi.js` | Suivi (format v1) : lignes par atelier, OF prévus vs saisis, OF manquants, composants sans OF, fichiers par atelier, comparaison physique / informatique, détails de saisie, alertes |
+| `suivi.html`, `suivi.js` | Suivi (format v1) : lignes par atelier, OF prévus vs saisis, OF manquants, composants sans OF, fichiers par atelier, détails de saisie, alertes |
 | `admin.html`, `admin.js` | Campagnes, utilisateurs, ateliers, imports X3, journal |
 | `config.js` | Mode, projet Firebase, seuils paramétrables |
 | `ref.js` | Référentiels et règles de gestion RG01 à RG14 |

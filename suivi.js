@@ -6,14 +6,11 @@
   if (!C) { $("#msg").innerHTML = '<div class="msg warn">Aucune campagne d\'inventaire n\'est ouverte.</div>'; return; }
   const base = `campagnes/${C.id}`;
   $("#msg").innerHTML = '<div class="msg info">Chargement des données…</div>';
-  await Ref.load(["articles", "ofs", "encours", "exclus"]);
+  await Ref.load(["articles", "ofs", "exclus"]);
   $("#msg").innerHTML = "";
-  const m = Ref.meta;
-  $("#cmp-info").textContent = `Comparaison automatique des saisies avec le stock encours X3 (${m.encours.initial ? "données v1" : "extraction du " + fmtDay(m.encours.dateExtraction)}), par article et OF. Écarts en quantité.`;
 
   const visibles = App.can.voirTout(ctx) ? null : new Set(ctx.mesAteliers());
   const vis = at => !visibles || visibles.has(at);
-  const siteOf = at => (ctx.ateliers.find(a => a.code === at) || {}).site || "";
   const lab = at => ctx.atelierLabel(at) || "(non affecté)";
   const labC = at => { const a = ctx.ateliers.find(x => x.code === at); return a ? (a.libelle || a.code) : (at || "(non affecté)"); };   // graphiques : désignation seule
   const fname = s => s.replace(/[\\/:*?"<>| ]+/g, "_");
@@ -82,45 +79,6 @@
     $("#ta").innerHTML = al.slice(0, 500).map(([, l]) => `<tr><td class="l">${esc(lab(l.atelier))}</td><td>${esc((fiches[l.fiche] || {}).poste || "")}</td><td>${esc(l.article)}</td><td class="l">${esc(l.designation)}</td><td>${esc(l.of)}</td><td class="n">${fmtQ(l.qte)} ${esc(l.unite)}</td><td class="l">${esc(l.alertes)}${l.commentaire ? `<div class="muted">« ${esc(l.commentaire)} »</div>` : ""}</td><td>${esc(l.auteurNom)}</td><td><a href="inventaire.html?f=${l.fiche}">Fiche</a></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Aucune alerte.</td></tr>`;
   }
 
-  // ---------- comparaison physique / informatique ----------
-  let cmpRows = [], cmpFilter = "";
-  function computeCmp() {
-    const counted = new Map();
-    for (const l of Object.values(lignes)) {
-      if (l.supprime || l.sansOF) continue;
-      const k = Ref.norm(l.article) + "|" + Ref.norm(l.of), c = counted.get(k) || { q: 0, at: l.atelier }; c.q += Ref.num(l.qte) || 0; counted.set(k, c);
-    }
-    cmpRows = [];
-    for (const k of new Set([...counted.keys(), ...Ref.idx.enc.keys()])) {
-      const [A, O] = k.split("|"), c = counted.get(k), x = Ref.idx.enc.get(k), oi = Ref.idx.ofKey.get(k);
-      const at = c ? c.at : (oi || {}).atelier || ((Ref.idx.ofByOF.get(O) || [])[0] || {}).atelier || "";
-      const qX = x ? x.qte : null, qC = c ? c.q : null, ec = (qC || 0) - (qX || 0);
-      cmpRows.push({ at, A, O, qX, qC, ec, d: (Ref.idx.art.get(A) || {}).d || "", dernier: (oi || {}).dernier || "" });
-    }
-  }
-  function cat(r, tol) {
-    if (r.qX === null) return "Compté, absent de X3";
-    if (r.qC === null) return r.qX === 0 ? "Concordant" : "Inexistant";
-    return (r.ec === 0 || Math.abs(r.ec) <= Math.abs(r.qX) * tol / 100 + 1e-9) ? "Concordant" : "Écart";
-  }
-  function cmpFiltered(withCat) {
-    const tol = +$("#cmp-tol").value || 0, at = $("#cmp-at").value, clos = $("#cmp-clos").checked, q = $("#cmp-q").value.trim().toUpperCase();
-    return cmpRows.map(r => Object.assign(r, { cat: cat(r, tol) })).filter(r => vis(r.at) && (!at || r.at === at) && (!clos || closed(r.at)) && (!q || r.A.includes(q) || r.O.includes(q))
-      && (!withCat || !cmpFilter || (cmpFilter === "rouge" ? r.cat === "Inexistant" : cmpFilter === "blanc" ? r.qC !== null : r.cat === "Écart" || r.cat === "Compté, absent de X3")));
-  }
-  function renderCmp() {
-    const all = cmpFiltered(false), shown = cmpFiltered(true).sort((a, b) => Math.abs(b.ec) - Math.abs(a.ec));
-    const n = k => all.filter(r => r.cat === k).length;
-    $("#cmp-kpis").innerHTML = [[fmtN(all.length), "couples article / OF"], [fmtN(n("Concordant")), "concordants"], [fmtN(n("Écart")), "écarts"], [fmtN(n("Inexistant")), "inexistants (X3 non comptés)"], [fmtN(n("Compté, absent de X3")), "comptés hors X3"]]
-      .map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
-    $("#cmp-count").textContent = `${fmtN(shown.length)} ligne(s)${shown.length > 1000 ? " — 1 000 premières affichées, toutes dans l'Excel" : ""}`;
-    $$("[data-f]").forEach(b => b.classList.toggle("primary", b.dataset.f === cmpFilter && !!cmpFilter));
-    const ex = r => r.cat === "Inexistant" ? "Non" : r.cat === "Compté, absent de X3" ? "Hors X3" : r.cat === "Écart" ? "Oui — écart" : "Oui";
-    $("#resultCompareBody").innerHTML = shown.slice(0, 1000).map(r => `<tr class="${r.cat === "Inexistant" ? "rouge" : ""}"><td>${esc(r.A)}</td><td class="l">${esc(r.d)}</td><td>${esc(r.at)}</td><td>${esc(r.O)}</td><td>${esc(r.dernier)}</td><td class="n">${r.qX === null ? "" : fmtQ(r.qX)}</td><td class="n">${r.qC === null ? "" : fmtQ(r.qC)}</td><td class="n"><b>${fmtQ(r.ec)}</b></td><td>${ex(r)}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Aucune ligne.</td></tr>`;
-  }
-  $$("[data-f]").forEach(b => b.onclick = () => { cmpFilter = b.dataset.f; renderCmp(); });
-  ["#cmp-at", "#cmp-clos", "#cmp-tol", "#cmp-q"].forEach(s => $(s).addEventListener("input", renderCmp));
-  $("#cmp-at").innerHTML = `<option value="">Tous les ateliers</option>` + App.ateliersOptions(ctx, ctx.ateliers.map(a => a.code).filter(vis));
   $("#a-type").onchange = renderSuivi; $("#det-at").onchange = renderSuivi;
 
   // ---------- exports ----------
@@ -151,14 +109,6 @@
   };
   $("#download-sans-of").onclick = async () => {
     await XL.download(fname(`Composants_sans_OF_${App.stamp()}`), [{ name: "Sans OF", rows: [HD, ...sorted(live().filter(l => l.sansOF)).map(lineRow)] }]);
-  };
-  $("#cmp-xlsx").onclick = async () => {
-    const all = cmpFiltered(true);
-    const det = [["Article", "Désignation", "Atelier", "Site", "OF", "Dernier suivi", "Stock X3", "Compté", "Écart", "Catégorie"], ...all.map(r => [r.A, r.d, r.at, siteOf(r.at), r.O, r.dernier, r.qX ?? "", r.qC ?? "", r.ec, r.cat])];
-    const S = {}; for (const r of cmpFiltered(false)) { const s = S[r.at] = S[r.at] || [0, 0, 0, 0, 0, 0]; s[0]++; s[["Concordant", "Écart", "Inexistant", "Compté, absent de X3"].indexOf(r.cat) + 1]++; if (r.cat !== "Concordant") s[5] += r.ec; }
-    const syn = [["Atelier", "Site", "Couples", "Concordants", "Écarts", "Inexistants", "Comptés hors X3", "Écart net en quantité"], ...Object.entries(S).map(([at, s]) => [at, siteOf(at), ...s.slice(0, 5), Math.round(s[5] * 1000) / 1000])];
-    await XL.download(fname(`Comparaison_OF_${App.stamp()}`), [{ name: "Synthèse", rows: syn }, { name: "Comparaison", rows: det }]);
-    toast("Comparaison générée.", "ok");
   };
 
   // ---------- temps réel ----------
@@ -201,30 +151,32 @@
     prevRows = d.filter(r => r.parAtelier.some(p => vis(p.atelier))).flatMap(r => r.parAtelier.map(p => ({ r, p })));
     const tol = String(Ref.MP.tolerance).replace(".", ",");
     $("#prev-info").textContent = `Matières premières : prévue restante = qté prévue − qté réalisée de l'OF, tolérance de dépassement ${tol} %. Autres : qté consommée − qté réalisée. La quantité prévue restante vaut pour l'ensemble du flux : elle est comparée au total saisi dans tous ses ateliers. L'article et son composant avant transformation sont cumulés. Les composants post-consommation (articles exclus) ne sont pas affichés.`;
+    const si = $("#pv-site").value, sites = [...new Set(prevRows.map(x => x.r.site).filter(Boolean))].sort();
+    $("#pv-site").innerHTML = '<option value="">Tous les sites</option>' + sites.map(x => `<option>${esc(x)}</option>`).join(""); $("#pv-site").value = sites.includes(si) ? si : "";
     const at = $("#pv-at").value, st = $("#pv-st").value;
     $("#pv-at").innerHTML = '<option value="">Tous les ateliers</option>' + [...new Set(prevRows.map(x => x.p.atelier))].sort().map(a => `<option value="${esc(a)}">${esc(lab(a))}</option>`).join(""); $("#pv-at").value = at;
     $("#pv-st").innerHTML = '<option value="">Tous les statuts</option>' + [...new Set([...prevRows.map(x => x.r.statut), ...(st ? [st] : [])])].sort().map(s => `<option>${esc(s)}</option>`).join(""); $("#pv-st").value = st;
   }
   const prevFiltre = () => { const q = $("#pv-q").value.trim().toUpperCase(), mp = $("#pv-mp").value, at = $("#pv-at").value, st = $("#pv-st").value;
-    return prevRows.filter(({ r, p }) => (!mp || r.mp) && (!at || p.atelier === at) && (!st || r.statut === st) && (!q || r.article.includes(q) || r.composants.some(c => c.includes(q)) || r.of.includes(q))); };
+    return prevRows.filter(({ r, p }) => (!mp || r.mp) && (!at || p.atelier === at) && (!st || r.statut === st) && (!$("#pv-site").value || r.site === $("#pv-site").value) && (!q || r.article.includes(q) || r.composants.some(c => c.includes(q)) || r.of.includes(q))); };
   function renderPrev() {
     const l = prevFiltre(), n = (v, u) => v === null ? '<span class="muted">—</span>' : fmtQ(Math.round(v * 1000) / 1000);
     $("#tb-prev").innerHTML = l.slice(0, prevLim).map(({ r, p }) => `<tr><td><span class="art">${esc(r.article)}</span><br><small class="muted">${esc(desA(r.article))}</small></td>
       <td>${r.composants.map(c => `<div><span class="art">${esc(c)}</span><br><small class="muted">${esc(desA(c))}</small></div>`).join("") || '<span class="muted">Article lui-même</span>'}</td>
-      <td class="fl">${r.ateliers.map(a => esc(lab(a))).join(" → ")}</td><td><b>${esc(r.of)}</b></td><td>${esc(lab(p.atelier))}${p.horsFlux ? ' <small class="muted">(hors flux)</small>' : ""}</td>
+      <td class="fl">${r.ateliers.map(a => esc(lab(a))).join(" → ")}</td><td><b>${esc(r.of)}</b>${r.site ? `<br><small class="muted">Site ${esc(r.site)}</small>` : ""}</td><td>${esc(lab(p.atelier))}${p.horsFlux ? ' <small class="muted">(hors flux)</small>' : ""}</td>
       <td class="n">${n(r.prevue)}</td><td class="n">${n(r.realisee)}</td><td class="n" title="${esc(r.formule)}"><b>${n(r.reste)}</b></td><td class="n">${n(p.qte)}</td><td class="n">${n(r.vu ? r.total : null)}</td>
       <td class="n">${r.ecart === null ? n(null) : (r.ecart > 0 ? "+" : "") + n(r.ecart)}</td><td><span class="chip ${STAT[r.statut] || ""}">${esc(r.statut === "Dépassement" ? Ref.msgDep(r.pct) : r.statut === "Écart (en moins)" ? Ref.msgMoins(r.pct) : r.statut)}</span></td></tr>`).join("") || '<tr><td colspan="12">Aucune ligne ne correspond aux filtres.</td></tr>';
     $("#pv-n").textContent = fmtN(l.length) + " ligne(s)";
     $("#pv-plus").innerHTML = l.length > prevLim ? `<button class="b">Afficher la suite (${fmtN(l.length - prevLim)} lignes)</button>` : "";
     if ($("#pv-plus button")) $("#pv-plus button").onclick = () => { prevLim += 200; renderPrev(); };
   }
-  ["#pv-q", "#pv-mp", "#pv-at", "#pv-st"].forEach(s => $(s).addEventListener("input", () => { prevLim = 200; renderPrev(); }));
+  ["#pv-q", "#pv-site", "#pv-mp", "#pv-at", "#pv-st"].forEach(s => $(s).addEventListener("input", () => { prevLim = 200; renderPrev(); }));
   $("#pv-xlsx").onclick = async () => {
     const r3 = x => x === null ? "" : Math.round(x * 1000) / 1000;
-    await XL.download(fname(`Quantites_prevues_${App.stamp()}`), [{ name: "Quantités prévues", rows: [["Code article", "Désignation", "Composant", "Désignation du composant", "Flux", "OF", "Atelier concerné", "Hors flux", "Qté prévue", "Qté réalisée", "Qté prévue restante dans l'atelier", "Formule", "Tolérance (%)", "Qté saisie par l'atelier", "Qté totale saisie dans le flux", "Écart", "Écart (%)", "Statut"],
-      ...prevFiltre().map(({ r, p }) => [r.article, desA(r.article), r.composants.join(", ") || "Article lui-même", r.composants.map(desA).join(", "), r.ateliers.map(lab).join(" → "), r.of, lab(p.atelier), p.horsFlux ? "Oui" : "", r3(r.prevue), r3(r.realisee), r3(r.reste), r.formule, r.tol, r3(p.qte), r.vu ? r3(r.total) : "", r3(r.ecart), r.pct === null ? "" : Math.round(r.pct * 10) / 10, r.statut])] }]);
+    await XL.download(fname(`Quantites_prevues_${App.stamp()}`), [{ name: "Quantités prévues", rows: [["Site", "Code article", "Désignation", "Composant", "Désignation du composant", "Flux", "OF", "Atelier concerné", "Hors flux", "Qté prévue", "Qté réalisée", "Qté prévue restante dans l'atelier", "Formule", "Tolérance (%)", "Qté saisie par l'atelier", "Qté totale saisie dans le flux", "Écart", "Écart (%)", "Statut"],
+      ...prevFiltre().map(({ r, p }) => [r.site, r.article, desA(r.article), r.composants.join(", ") || "Article lui-même", r.composants.map(desA).join(", "), r.ateliers.map(lab).join(" → "), r.of, lab(p.atelier), p.horsFlux ? "Oui" : "", r3(r.prevue), r3(r.realisee), r3(r.reste), r.formule, r.tol, r3(p.qte), r.vu ? r3(r.total) : "", r3(r.ecart), r.pct === null ? "" : Math.round(r.pct * 10) / 10, r.statut])] }]);
   };
-  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); renderFlux(); computePrev(); renderPrev(); computeCmp(); renderCmp(); }, 120); };
+  const refresh = () => { clearTimeout(t); t = setTimeout(() => { renderSuivi(); renderFlux(); computePrev(); renderPrev(); }, 120); };
   Store.on(base + "/remarquesFlux", v => { remarques = v || {}; refresh(); });
   Store.on(base + "/lignes", v => { lignes = v || {}; refresh(); });
   Store.on(base + "/justifs", v => { justifs = v || {}; refresh(); });

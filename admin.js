@@ -400,7 +400,7 @@
       $("#a-list").innerHTML = list.map(([k, a]) => {
         const resp = Object.values(users).filter(u => u.role === "responsable" && u.ateliers && u.ateliers[k]).map(u => u.nom).join(", ");
         return `<tr data-k="${esc(k)}"><td><strong>${esc(a.code)}</strong>${a.aCompleter ? ' <span class="chip warn">à compléter</span>' : ""}</td>
-        <td><input data-f="libelle" value="${esc(a.libelle)}"></td><td><input data-f="centres" value="${esc((a.centres && a.centres.length ? a.centres : [a.code]).join(", "))}" style="width:230px"></td><td><input data-f="site" value="${esc(a.site || "")}" style="width:80px">${a.siteAVerifier ? ' <span class="chip warn">à vérifier</span>' : ""}</td>
+        <td><input data-f="libelle" value="${esc(a.libelle)}"></td><td><input data-f="centres" value="${esc((a.centres && a.centres.length ? a.centres : [a.code]).join(", "))}" style="width:230px"></td><td><input data-f="site" value="${esc(a.site || "")}" style="width:110px" placeholder="tous" title="Un ou plusieurs sites, séparés par des virgules">${a.siteAVerifier ? ' <span class="chip warn">à vérifier</span>' : ""}</td>
         <td>${esc(resp) || '<span class="muted">aucun</span>'}</td><td><input type="checkbox" data-f="actif" ${a.actif !== false ? "checked" : ""} style="min-height:0"></td>
         <td><input type="checkbox" data-f="inventaire" ${(typeof a.inventaire === "boolean" ? a.inventaire : !a.aCompleter) ? "checked" : ""} style="min-height:0" title="Décoché : l'atelier est retiré des flux de fabrication et ne bloque pas le recoupement"></td>
         <td><input type="checkbox" data-f="assemblage" ${(typeof a.assemblage === "boolean" ? a.assemblage : (a.centres && a.centres.length ? a.centres : [a.code]).some(c => (APP_CONFIG.ATELIERS_ASSEMBLAGE || []).includes(c) || /ASS$/i.test(c))) ? "checked" : ""} style="min-height:0" title="Fenêtre des composants à la saisie d'un article PF"></td>
@@ -412,16 +412,18 @@
       const tr = b.closest("tr"), k = tr.dataset.k, avant = await Store.get("ateliers/" + k);
       const centres = $("[data-f=centres]", tr).value.split(/[|,;/]/).map(x => x.trim().toUpperCase()).filter(Boolean);
       if (!centres.length) return toast("Indiquez au moins un N° de centre de charge.", "warn");
-      const all = await Store.get("ateliers") || {}, conflit = centres.filter(c => Object.entries(all).some(([k2, a2]) => k2 !== k && a2.actif !== false && (a2.centres && a2.centres.length ? a2.centres : [a2.code]).includes(c)));
-      if (conflit.length) return toast("Centre(s) déjà rattaché(s) à un autre atelier : " + conflit.join(", "), "warn", 7000);
-      const n = Object.assign({}, avant, { centres, libelle: $("[data-f=libelle]", tr).value.trim(), site: $("[data-f=site]", tr).value.trim().toUpperCase(), actif: $("[data-f=actif]", tr).checked, inventaire: $("[data-f=inventaire]", tr).checked, assemblage: $("[data-f=assemblage]", tr).checked, siteAVerifier: false, aCompleter: false });
+      const all = await Store.get("ateliers") || {}, sites = Ref.listeSites($("[data-f=site]", tr).value),
+        commun = a2 => { const s2 = Ref.listeSites(a2.site); return !sites.length || !s2.length || s2.some(x => sites.includes(x)); },
+        conflit = centres.filter(c => Object.entries(all).some(([k2, a2]) => k2 !== k && a2.actif !== false && !a2.aCompleter && commun(a2) && (a2.centres && a2.centres.length ? a2.centres : [a2.code]).includes(c)));
+      if (conflit.length) return toast("Centre(s) déjà rattaché(s) à un autre atelier du même site : " + conflit.join(", "), "warn", 7000);
+      const n = Object.assign({}, avant, { centres, libelle: $("[data-f=libelle]", tr).value.trim(), site: sites.join(", "), actif: $("[data-f=actif]", tr).checked, inventaire: $("[data-f=inventaire]", tr).checked, assemblage: $("[data-f=assemblage]", tr).checked, siteAVerifier: false, aCompleter: false });
       await Store.set("ateliers/" + k, n); await journal(ctx, "atelier", avant.code, "modification", avant, n); toast("Atelier enregistré.", "ok"); render();
     };
     $("#a-new").onsubmit = async ev => {
       ev.preventDefault();
       const code = $("#a-code").value.trim(); if (await Store.get("ateliers/" + K(code))) return toast("Ce code existe déjà.", "warn");
       const centres = ($("#a-centres").value || code).split(/[|,;/]/).map(x => x.trim().toUpperCase()).filter(Boolean);
-      const a = { code, libelle: $("#a-lib").value.trim(), centres, site: $("#a-site").value.trim().toUpperCase(), actif: true, ordre: 100 + Date.now() % 1000 };
+      const a = { code, libelle: $("#a-lib").value.trim(), centres, site: Ref.listeSites($("#a-site").value).join(", "), actif: true, ordre: 100 + Date.now() % 1000 };
       await Store.set("ateliers/" + K(code), a); await journal(ctx, "atelier", code, "création", undefined, a); ev.target.reset(); toast("Atelier ajouté.", "ok"); render();
     };
     render();
@@ -429,30 +431,133 @@
 
   // =================== RÉFÉRENTIELS ===================
   async function referentiels() {
-    let curType = null, file = null;
-    const v1vide = t => !(((window.REF_INITIAL || {})[t] || (window.REF_INITIAL || {}).ofs || { rows: [] }).rows || []).length;
+    let curType = null, curSite = "", file = null, connus = [];
+    const ANCIENS = { articles: "Articles", exclus: "Articles exclus", encours: "Stock encours X3", charge: "Encours de charge", ofencours: "YListOFFerm", gamme: "Gamme" };
+    const SEUL = t => t === "ofencours";                 // un seul fichier pour tous les sites
     const render = async () => {
-      const metas = {}; for (const t of Ref.ORDER) metas[t] = await Store.get("referentiels/" + t + "/meta");
-      await Ref.loadInitial();
-      $("#r-list").innerHTML = Ref.ORDER.map(t => { const m = metas[t], T = Ref.TYPES[t];
-        return `<tr><td><strong>${esc(T.label)}</strong></td><td>${esc(T.usage)}</td><td>${m ? `Import du ${fmtDate(m.dateImport)}<br><small class="muted">${esc(m.fichier)} — ${esc(m.auteurNom)}</small>` : t === "charge" || t === "gamme" ? `<span class="chip warn">Non importé</span><br><small class="muted">${t === "gamme" ? "Nécessaire au recoupement par flux" : "Facultatif"}</small>` : v1vide(t) ? '<span class="chip warn">Non importé</span>' : "Données intégrées de la v1"}</td>
-          <td>${m ? fmtDay(m.dateExtraction) : t === "charge" || t === "gamme" || v1vide(t) ? "" : '<span class="chip warn">inconnue</span>'}</td><td class="n">${m ? fmtN(m.nbLignes) : t === "charge" || t === "gamme" ? "—" : fmtN((REF_INITIAL[t] || REF_INITIAL.ofs).rows.length)}</td>
-          <td class="row" style="gap:6px"><button class="btn small primary" data-a="imp" data-t="${t}">Importer</button><button class="btn small" data-a="mod" data-t="${t}">Modèle Excel</button>${m ? `<button class="btn small" data-a="v1" data-t="${t}">${t === "charge" || t === "gamme" || v1vide(t) ? "Supprimer l'import" : "Revenir à la v1"}</button>` : ""}</td></tr>`; }).join("");
+      const index = await Store.get("referentiels/index") || {}, P = Ref.SITE_PRINCIPAL, tous = new Set([P]), anciens = {};
+      for (const t of Object.keys(ANCIENS)) { const m = await Store.get("referentiels/" + t + "/meta"); if (m) anciens[t] = m; }
+      for (const t of Ref.ORDER) Object.keys(index[t] || {}).forEach(S => tous.add(unK(S)));
+      if (!index.ofencours) Object.values(await Store.get("ateliers") || {}).forEach(a => Ref.listeSites(a.site).forEach(S => tous.add(S)));
+      connus = [...tous].filter(S => /^[A-Z0-9]{2,6}$/.test(S)).sort((a, b) => (b === P) - (a === P) || a.localeCompare(b));
+      const source = m => `Import du ${fmtDate(m.dateImport)}<br><small class="muted">${esc(m.fichier)} — ${esc(m.auteurNom)}</small>`;
+      const btn = (a, t, S, txt, c = "") => `<button class="btn small ${c}" data-a="${a}" data-t="${t}"${S === null ? "" : ` data-s="${esc(S)}"`}>${txt}</button>`;
+      const encore = t => t === "ofencours" ? !index.ofencours : t === "gamme" ? !(index.gamme || {})[K(P)] : t === "articles" || t === "exclus" ? !index.itmmaster : false;
+      $("#r-list").innerHTML = Ref.ORDER.map(t => { const T = Ref.TYPES[t], ix = index[t] || {}, l = Object.entries(ix);
+        const tete = `<tr class="r-type" data-type="${t}"><td colspan="4"><strong>${esc(T.label)}</strong> <small class="muted">${esc(T.usage)}</small></td><td class="row">${btn("imp", t, null, "Importer", "primary")}${btn("mod", t, null, "Modèle Excel")}</td></tr>`;
+        if (SEUL(t)) return tete + (l.length ? `<tr data-ref="${t}"><td><b>Tous les sites</b><br><small class="muted">${l.length} site(s), colonne G</small></td><td>${source(l[0][1])}<br><small class="muted">${l.sort((a, b) => b[1].nbLignes - a[1].nbLignes).map(([S, m]) => `${esc(unK(S))} ${fmtN(m.nbLignes)}`).join(" · ")}</small></td><td>${fmtDay(l[0][1].dateExtraction)}</td><td class="n">${fmtN(l.reduce((n, [, m]) => n + m.nbLignes, 0))}</td><td class="row">${btn("sup", t, "*", "Supprimer")}</td></tr>`
+          : `<tr data-ref="${t}"><td><b>Tous les sites</b></td><td><span class="chip warn">${anciens[t] ? "Ancien import encore utilisé" : "Non importé"}</span></td><td></td><td class="n">—</td><td></td></tr>`);
+        return tete + connus.map(S => { const m = ix[K(S)], anc = t === "gamme" ? S === P && anciens.gamme : !l.length && (anciens.articles || anciens.exclus);
+          return `<tr data-ref="${t}|${S}"><td><b>${esc(S)}</b></td><td>${m ? source(m) : anc ? '<span class="chip warn">Ancien import encore utilisé</span>' : '<span class="chip warn">Non importé</span>'}</td><td>${m ? fmtDay(m.dateExtraction) : ""}</td><td class="n">${m ? fmtN(m.nbLignes) + (m.nbPost !== undefined ? `<br><small class="muted">${fmtN(m.nbPost)} exclus</small>` : "") : "—"}</td>
+            <td class="row">${t === "gamme" ? btn("imp", t, S, m ? "Remplacer" : "Importer") : ""}${m ? btn("sup", t, S, "Supprimer") : ""}</td></tr>`; }).join(""); }).join("");
+      const inutiles = Object.keys(anciens).filter(t => !encore(t)), idxInutiles = ["articles", "exclus"].filter(t => index[t] && index.itmmaster);
+      $("#r-anciens").innerHTML = inutiles.length || idxInutiles.length ? `<div class="msg info">Anciennes données qui ne sont plus utilisées : ${[...new Set([...inutiles, ...idxInutiles])].map(t => esc(ANCIENS[t])).join(", ")}. <button class="btn small" id="r-purge">Les supprimer de la base</button></div>` : "";
+      if ($("#r-purge")) $("#r-purge").onclick = async () => {
+        if (!confirm("Supprimer de la base les anciennes données inutilisées ? Les imports actuels ne sont pas touchés.")) return;
+        try { for (const t of inutiles) await Store.remove("referentiels/" + t); for (const t of idxInutiles) { await Store.remove("referentiels/index/" + t); await Store.remove("referentiels/sites/" + t); }
+          await journal(ctx, "referentiel", [...inutiles, ...idxInutiles].join(", "), "suppression des anciennes données inutilisées"); toast("Anciennes données supprimées.", "ok"); } catch (e) { toast(e.message, "err", 7000); }
+        render();
+      };
       const hist = Object.values(await Store.last("referentielsHistorique", 100) || {}).reverse();
-      $("#r-hist").innerHTML = hist.map(x => `<tr><td>${fmtDate(x.dateImport)}</td><td>${esc((Ref.TYPES[x.type] || {}).label || x.type)}</td><td>${esc(x.fichier)}</td><td>${fmtDay(x.dateExtraction)}</td><td class="n">${fmtN(x.nbLignes)}</td><td class="n">${fmtN(x.nbRejets)}</td><td>${esc(x.auteurNom)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Aucun import.</td></tr>`;
+      $("#r-hist").innerHTML = hist.map(x => `<tr><td>${fmtDate(x.dateImport)}</td><td>${esc((Ref.TYPES[x.type] || {}).label || ANCIENS[x.type] || x.type)}</td><td>${esc(x.site || "tous")}</td><td>${esc(x.fichier)}</td><td>${fmtDay(x.dateExtraction)}</td><td class="n">${fmtN(x.nbLignes)}</td><td class="n">${fmtN(x.nbRejets)}</td><td>${esc(x.auteurNom)}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Aucun import.</td></tr>`;
     };
     $("#r-list").onclick = async ev => {
       const b = ev.target.closest("button[data-a]"); if (!b) return;
-      const t = b.dataset.t, T = Ref.TYPES[t];
-      if (b.dataset.a === "mod") return XL.download("Modele_" + T.label.replace(/\W+/g, "_"), [{ name: T.label, rows: [T.fields.map(f => f.label)] }]);
-      if (b.dataset.a === "v1") {
-        if (!confirm(t === "charge" || t === "gamme" || v1vide(t) ? `Supprimer l'import « ${T.label} » ?` + (t === "charge" ? " Les OF attendus par atelier seront de nouveau pris de YListOFFerm." : "") : t === "charge" ? `Supprimer l'import « ${T.label} » ? Les OF attendus par atelier seront de nouveau pris de YListOFFerm.` : `Supprimer l'import « ${T.label} » et revenir aux données de la v1 ?`)) return;
-        const m = await Store.get("referentiels/" + t + "/meta"); await Store.remove("referentiels/" + t); await journal(ctx, "referentiel", t, "retour aux données v1", m, null); render(); return;
+      const t = b.dataset.t, T = Ref.TYPES[t], S = b.dataset.s || "";
+      if (b.dataset.a === "mod") return XL.download("Modele_" + T.label.replace(/\W+/g, "_"), [{ name: T.label.slice(0, 30), rows: [T.fields.map(f => f.label)] }]);
+      if (b.dataset.a === "sup") {
+        if (!confirm(S === "*" ? `Supprimer « ${T.label} » pour tous les sites ?` : `Supprimer « ${T.label} » du site ${S} ? Les autres sites ne sont pas modifiés.`)) return;
+        try { const p = S === "*" ? "" : "/" + K(S), m = S === "*" ? null : await Store.get(`referentiels/index/${t}${p}`);
+          await Store.remove(`referentiels/index/${t}${p}`); await Store.remove(`referentiels/sites/${t}${p}`); await journal(ctx, "referentiel", t + " " + (S === "*" ? "tous les sites" : S), "suppression", m, null); toast("Import supprimé.", "ok"); }
+        catch (e) { toast(e.message, "err", 7000); }
+        return render();
       }
-      curType = t; file = null;
-      $("#r-panel").classList.remove("hidden"); $("#r-title").textContent = "Importer : " + T.label; $("#r-file").value = ""; $("#r-map").innerHTML = ""; $("#r-date").value = "";
+      curType = t; curSite = S; file = null;
+      $("#r-panel").classList.remove("hidden"); $("#r-title").textContent = "Importer : " + T.label + (S ? " — site " + S : ""); $("#r-file").value = ""; $("#r-map").innerHTML = ""; $("#r-date").value = "";
       $("#r-panel").scrollIntoView({ behavior: "smooth" });
     };
+
+    // ---------- import en masse ----------
+    let lot = [], occupe = false;
+    const siteBloc = x => x.type === "gamme" ? x.site : "";
+    function controler(x) {
+      x.built = null; x.err = "";
+      if (!x.file) return;
+      if (!x.type) { x.err = "Fichier non reconnu : choisissez son référentiel ou retirez-le."; return; }
+      const T = Ref.TYPES[x.type], map = Ref.guessMapping(x.type, x.file.headers, x.file.rows), miss = T.fields.filter(f => f.req && map[f.k] === undefined);
+      if (miss.length) { x.err = "Colonnes non trouvées : " + miss.map(f => f.label).join(", ") + ". Importez ce fichier avec le bouton « Importer » du référentiel pour associer les colonnes."; return; }
+      if (x.type === "itmmaster" && map.site === undefined) { x.err = "Colonne Site non trouvée."; return; }
+      if (x.type === "gamme" && map.site === undefined) {
+        if (!x.site) { x.err = "Choisissez le site de cette gamme."; return; }
+        if (x.sites.length && x.sites.some(S => S !== x.site)) { x.err = `Le fichier indique le site ${x.sites.join(", ")}, pas ${x.site}.`; return; }
+      }
+      x.built = Ref.buildRows(x.type, x.file, map, siteBloc(x));
+      if (!x.built.rows.length) { x.built = null; x.err = "Aucune ligne valide."; }
+      else if (!x.date) x.err = "Indiquez la date d'extraction.";
+    }
+    const pret = x => x.built && !x.err;
+    function renderLot() {
+      const n = lot.filter(pret).length;
+      $("#m-list").innerHTML = lot.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Fichier</th><th>Référentiel</th><th>Site(s)</th><th>Date d'extraction</th><th class="n">Lignes</th><th>Contrôle</th><th></th></tr></thead><tbody>${lot.map((x, i) => {
+        const S = x.built ? Object.entries(x.built.parSite).sort((a, b) => b[1].lignes - a[1].lignes) : [];
+        return `<tr data-i="${i}"><td class="l">${esc(x.nom)}</td><td><select data-m="type" ${x.file ? "" : "disabled"}><option value="">— non reconnu —</option>${Ref.ORDER.map(t => `<option value="${t}" ${t === x.type ? "selected" : ""}>${esc(Ref.TYPES[t].label)}</option>`).join("")}</select></td>
+          <td>${x.type === "gamme" ? `<input data-m="site" list="m-sites" maxlength="6" value="${esc(x.site)}" placeholder="ex. SO1" style="width:80px">` : S.map(s => esc(s[0])).join(", ")}</td>
+          <td><input type="date" data-m="date" value="${esc(x.date)}"></td><td class="n">${x.built ? fmtN(x.built.rows.length) : "—"}</td>
+          <td class="l">${x.err ? `<span class="chip ${x.file || x.lu ? "err" : ""}">${esc(x.err)}</span>` : x.built ? `<span class="chip ok">Prêt</span>${x.built.rejets.length ? ` <small class="muted">${fmtN(x.built.rejets.length)} ligne(s) rejetée(s)</small>` : ""}${x.type === "itmmaster" ? ` <small class="muted">${S.map(([a, p]) => `${esc(a)} : ${fmtN(p.post)} exclus`).join(" · ")}</small>` : ""}` : '<span class="muted">Lecture…</span>'}</td>
+          <td><button class="btn small" data-m="x" title="Retirer ce fichier">✕</button></td></tr>`; }).join("")}</tbody></table></div><datalist id="m-sites">${connus.map(S => `<option>${esc(S)}</option>`).join("")}</datalist>` : "";
+      $("#m-go").classList.toggle("hidden", !lot.length); $("#m-go").disabled = !n || occupe; $("#m-go").textContent = `Importer ${n > 1 ? "les " + n + " fichiers prêts" : n ? "le fichier prêt" : "(aucun fichier prêt)"}`;
+    }
+    async function ajouter(fichiers) {
+      if (occupe) return; occupe = true;
+      ateliersDB = await Store.get("ateliers") || {}; Ref.setAteliers(Object.values(ateliersDB));
+      const neufs = [...fichiers].map(f => ({ f, nom: f.name, type: "", site: "", sites: [], date: "", err: "" })); lot.push(...neufs); renderLot();
+      for (const x of neufs) {
+        await new Promise(ok => setTimeout(ok, 30));            // laisse l'écran s'actualiser entre deux gros fichiers
+        try { x.file = await XL.read(x.f, { toutesFeuilles: true }); const d = Ref.detecter(x.file); x.type = d.type; x.sites = d.sites; x.date = d.date; x.site = d.sites.length === 1 ? d.sites[0] : ""; controler(x); }
+        catch (e) { x.lu = true; x.err = "Lecture impossible : " + e.message; }
+        renderLot();
+      }
+      occupe = false; renderLot();
+    }
+    $("#m-file").onchange = ev => { const fs = [...ev.target.files]; ev.target.value = ""; ajouter(fs); };
+    const zone = $("#m-zone");
+    ["dragover", "dragenter"].forEach(e => zone.addEventListener(e, ev => { ev.preventDefault(); zone.classList.add("on"); }));
+    ["dragleave", "drop"].forEach(e => zone.addEventListener(e, ev => { ev.preventDefault(); zone.classList.remove("on"); }));
+    zone.addEventListener("drop", ev => ajouter(ev.dataTransfer.files));
+    $("#m-list").onchange = ev => { const tr = ev.target.closest("tr[data-i]"); if (!tr) return; const x = lot[+tr.dataset.i], k = ev.target.dataset.m; x[k] = k === "site" ? ev.target.value.trim().toUpperCase() : ev.target.value; controler(x); renderLot(); };
+    $("#m-list").onclick = ev => { if (ev.target.dataset.m !== "x" || occupe) return; lot.splice(+ev.target.closest("tr").dataset.i, 1); renderLot(); };
+    $("#m-go").onclick = async () => {
+      const prets = lot.filter(pret), absents = Object.keys((await Store.get("referentiels/index/ofencours")) || {}).map(unK).filter(S => !prets.some(x => x.type === "ofencours" && x.built.parSite[S]));
+      if (prets.some(x => x.type === "ofencours") && absents.length && !confirm(`YListOFFerm remplace les OF de tous les sites. Sites absents du fichier, dont les OF seront retirés : ${absents.join(", ")}. Continuer ?`)) return;
+      occupe = true; renderLot(); const faits = []; let extra = "";
+      try {
+        for (const t of Ref.ORDER) {
+          const xs = prets.filter(x => x.type === t); if (!xs.length) continue;
+          const vus = new Set(), rows = [], parSite = {}, cle = t === "itmmaster" ? l => l[xs[0].built.iS] + "|" + l[0] : l => JSON.stringify(l);
+          for (const x of xs) for (const l of x.built.rows) { const k = cle(l); if (vus.has(k)) continue; vus.add(k); rows.push(l); }
+          for (const x of xs) for (const [S, p] of Object.entries(x.built.parSite)) { const q = parSite[S] = parSite[S] || { noms: [], date: "", rejets: 0, post: 0, immediat: 0, autres: 0 }; q.noms.push(x.nom); q.date = x.date > q.date ? x.date : q.date; q.rejets += x.built.rejets.length; q.post += p.post; q.immediat += p.immediat; q.autres += p.autres; }
+          extra += await enregistrer(t, rows, xs[0].built.iS, parSite, (S, i, n) => $("#m-prog").textContent = `${Ref.TYPES[t].label} : ${S} (${i} / ${n})…`);
+          faits.push(...xs);
+        }
+        toast(`${faits.length} fichier(s) importé(s).${extra}`, "ok", 9000);
+      } catch (e) { toast("Import interrompu : " + e.message, "err", 9000); }
+      lot = lot.filter(x => !faits.includes(x)); occupe = false; $("#m-prog").textContent = ""; await render(); renderLot();
+    };
+    // Enregistre un référentiel site par site. YListOFFerm : les sites absents du fichier sont retirés
+    async function enregistrer(type, rows, iS, parSite, avance) {
+      const sites = Object.keys(parSite).sort(), index = await Store.get(`referentiels/index/${type}`) || {}, quand = nowIso(); let i = 0;
+      for (const S of sites) {
+        const p = parSite[S], lg = rows.filter(l => l[iS] === S), nom = p.noms.join(" + "); avance(S, ++i, sites.length);
+        const meta = Object.assign({ type, site: S, fichier: nom.length > 300 ? nom.slice(0, 297) + "…" : nom, dateExtraction: p.date, dateImport: quand, auteur: ctx.user.uid, auteurNom: ctx.user.nom, nbLignes: lg.length, nbRejets: p.rejets }, type === "itmmaster" ? { nbPost: p.post, nbImmediat: p.immediat, nbAutres: p.autres } : {});
+        await Store.set(`referentiels/sites/${type}/${K(S)}`, JSON.stringify(lg));
+        await Store.set(`referentiels/index/${type}/${K(S)}`, meta);
+        await Store.push("referentielsHistorique", meta);
+        await journal(ctx, "referentiel", type + " " + S, "import", index[K(S)] || null, meta);
+      }
+      if (SEUL(type)) for (const k of Object.keys(index)) if (!parSite[unK(k)]) { await Store.remove(`referentiels/index/${type}/${k}`); await Store.remove(`referentiels/sites/${type}/${k}`); await journal(ctx, "referentiel", type + " " + unK(k), "site absent du nouveau fichier : retiré", index[k], null); }
+      if (type !== "ofencours") return "";
+      const added = await syncAteliers(rows); return added.length ? ` ${added.length} atelier(s) ajouté(s) : à compléter dans l'onglet Ateliers.` : "";
+    }
     $("#r-cancel").onclick = () => { $("#r-panel").classList.add("hidden"); curType = null; };
     $("#r-file").onchange = async ev => {
       const fs = [...ev.target.files]; if (!fs.length) return;
@@ -469,15 +574,24 @@
       const feuillesTxt = multi && fi.length <= 1 ? `<div class="msg info">${fe.length} feuilles dans le fichier : ${fe.map(x => x.retenue ? `<b>${esc(x.nom)}</b> ${fmtN(x.lignes)} lignes${x.suite ? " (suite sans en-têtes)" : ""}` : `${esc(x.nom)} ignorée (${esc(x.motif)})`).join(" · ")}.</div>` : "";
       $("#r-map").innerHTML = `${fichiersTxt}${feuillesTxt}<p>${fmtN(file.rows.length)} lignes lues${fi.length > 1 ? ` dans ${fi.filter(x => x.retenu).length} fichiers` : multi ? ` sur ${fe.filter(x => x.retenue).length} feuille(s)` : ""}, ${file.headers.length} colonnes. Associez chaque champ à une colonne du fichier :</p>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${T.fields.map(f => `<label class="f">${esc(f.label)}${f.req ? " *" : ""}<select data-k="${f.k}">${opts(map[f.k])}</select></label>`).join("")}</div>
+        <div class="row" style="margin-top:12px;gap:10px;align-items:flex-end"><label class="f">Site de ce fichier *<select id="r-site"></select></label><label class="f hidden" id="r-site-new-l">Code du site<input id="r-site-new" maxlength="6" style="width:90px" placeholder="ex. SO1"></label><span class="muted" id="r-site-info"></span></div>
         <div id="r-prev" style="margin-top:12px"></div>`;
+      // site annoncé dans l'en-tête du fichier (gamme : « Borne de site du : SO1 au : SO1 »)
+      const annonces = Ref.sitesAnnonces(file); if (!$("#r-date").value) $("#r-date").value = Ref.dateExtraction(file);
+      file.annonce = annonces;
+      $("#r-site-info").textContent = annonces.length ? "Site indiqué dans le fichier : " + annonces.join(", ") : "";
+      const choix = [...new Set([...connus, ...annonces, ...(curSite ? [curSite] : [])])], col = map.site !== undefined;
+      $("#r-site").innerHTML = '<option value="">— choisir —</option><option value="*">Selon la colonne Site du fichier</option>' + choix.map(S => `<option>${esc(S)}</option>`).join("") + '<option value="+">Autre site…</option>';
+      $("#r-site").value = curSite || (col ? "*" : annonces.length === 1 ? annonces[0] : "");
+      $("#r-site-new").oninput = preview;
+      if (SEUL(curType) || (curType === "itmmaster" && col)) { $("#r-site").value = "*"; $("#r-site").closest("label").classList.add("hidden"); $("#r-site-info").textContent = "Site de chaque ligne : colonne Site du fichier."; }
       $$("#r-map select").forEach(s => s.onchange = preview); preview();
     };
     let built = null, ateliersDB = {};
     // Résumé spécifique à YListOFFerm : situations écartées, OF, centres de charge, composants
     function ofSummary() {
       const d = Ref.deriveOF(built.rows), ofs = new Set(d.ofs.map(r => r[0])), centres = new Set(d.ofs.map(r => r[2]));
-      const couverts = new Set(Object.values(ateliersDB).filter(a => a.actif !== false).flatMap(a => a.centres && a.centres.length ? a.centres : [a.code]));
-      const nouveaux = [...centres].filter(c => !couverts.has(c)).sort();
+      const nouveaux = nouveauxCentres(d.ofs).map(([c, S]) => `${c} (${S})`).sort();
       const ign = Object.entries(built.ignores || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} : ${fmtN(v)}`).join(" · ");
       const enc = new Set((APP_CONFIG.SITUATIONS_OF || ["En cours"]).map(x => x.toLowerCase()));
       const kept = Object.entries(built.kept || {}).sort((a, b) => b[1] - a[1]);
@@ -490,94 +604,73 @@
         Résultat : <b>${fmtN(ofs.size)}</b> OF en cours, <b>${fmtN(d.hors.length)}</b> OF soldés ou clos (acceptés avec remarque), <b>${fmtN(d.refus.length)}</b> OF refusés, <b>${fmtN(d.ofs.length)}</b> couples OF / centre de charge, <b>${fmtN(new Set(d.comps.map(c => c[0])).size)}</b> OF avec composants (${fmtN(d.comps.length)} composants), <b>${fmtN(centres.size)}</b> centres de charge.
         ${nouveaux.length ? `<br>Centres de charge rattachés à aucun atelier, ajoutés à l'import comme ateliers « à compléter » (à regrouper ou désactiver dans l'onglet Ateliers) : ${esc(nouveaux.join(", "))}.` : ""}</div>`;
     }
-    // Résumé spécifique à l'encours de charge : OF par atelier, quantités présentes, exemple de calcul
-    let ylistOF = null;
-    function chargeSummary() {
-      const ops = Ref.deriveCharge(built.rows), ofs = new Map(), centres = new Set();
-      for (const [O, A, c, op, poste, prevue, rest, pres] of ops) {
-        if (!ofs.has(O)) ofs.set(O, { A, prevue, ops: [], at: new Map() });
-        const e = ofs.get(O); e.ops.push({ c, op, poste, rest, pres }); centres.add(c);
-        if (pres > 0) e.at.set(c, (e.at.get(c) || 0) + pres);
-      }
-      const multi = [...ofs.values()].filter(e => new Set(e.ops.map(o => o.c)).size > 1).length;
-      const couples = [...ofs.values()].reduce((s, e) => s + e.at.size, 0), sansPres = [...ofs.values()].filter(e => !e.at.size).length;
-      const couverts = new Set(Object.values(ateliersDB).filter(a => a.actif !== false).flatMap(a => a.centres && a.centres.length ? a.centres : [a.code]));
-      const nouveaux = [...centres].filter(c => c && !couverts.has(c)).sort();
-      const ign = Object.entries(built.ignores || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} : ${fmtN(v)}`).join(" · ");
-      const ylSans = ylistOF ? [...ylistOF].filter(O => !ofs.has(O)).length : null, horsYl = ylistOF ? [...ofs.keys()].filter(O => !ylistOF.has(O)).length : null;
-      // exemple : l'OF en cours qui passe par le plus de centres de charge
-      const ex = [...ofs.entries()].sort((a, b) => new Set(b[1].ops.map(o => o.c)).size - new Set(a[1].ops.map(o => o.c)).size || b[1].ops.length - a[1].ops.length)[0];
-      const exHtml = ex ? `<details style="margin-top:6px"><summary>Exemple de calcul : OF ${esc(ex[0])} — ${esc(ex[1].A)} (qté prévue ${fmtQ(ex[1].prevue)})</summary>
-        <table class="t" style="margin-top:6px;max-width:720px"><thead><tr><th class="n">Opération</th><th>Centre de charge</th><th>Atelier</th><th>Poste</th><th class="n">Reste de l'opération</th><th class="n">Qté présente</th></tr></thead><tbody>
-        ${ex[1].ops.map(o => `<tr><td class="n">${fmtN(o.op)}</td><td>${esc(o.c)}</td><td class="l">${esc(ctx.atelierLabel(groupOf(o.c)))}</td><td>${esc(o.poste)}</td><td class="n">${fmtQ(o.rest)}</td><td class="n"><b>${fmtQ(o.pres)}</b></td></tr>`).join("")}</tbody></table>
-        <small class="muted">Une opération absente du fichier est soldée : les pièces sont à l'opération suivante. Qté présente = reste de l'opération − reste de l'opération précédente ; une quantité déclarée faite à une opération est forcément passée par les précédentes (le reste retenu est le plus petit de l'opération et des suivantes).</small></details>` : "";
-      return `<div class="msg info">OF retenus : situation <b>${esc((APP_CONFIG.SITUATIONS_OF || ["En cours"]).join(", "))}</b> (${fmtN(built.rows.length)} opérations). Lignes écartées — ${ign || "aucune"}${built.doublons ? ` · lignes en double fusionnées : ${fmtN(built.doublons)}` : ""}.<br>
-        Résultat : <b>${fmtN(ofs.size)}</b> OF en cours, dont <b>${fmtN(multi)}</b> passant par plusieurs centres de charge ; <b>${fmtN(couples)}</b> OF attendus en atelier (couples OF / centre de charge avec une quantité présente)${sansPres ? `, ${fmtN(sansPres)} OF sans quantité présente` : ""} ; ${fmtN(centres.size)} centres de charge.
-        ${ylSans !== null ? `<br>Comparaison avec YListOFFerm : ${fmtN(ylSans)} OF en cours de YListOFFerm n'ont plus d'opération restante (non attendus en atelier) ; ${fmtN(horsYl)} OF en cours ici n'y sont pas « En cours » (acceptés en saisie).` : ""}
-        ${nouveaux.length ? `<br>Centres de charge rattachés à aucun atelier, ajoutés à l'import comme ateliers « à compléter » : ${esc(nouveaux.join(", "))}.` : ""}${exHtml}</div>`;
-    }
     // Résumé de la gamme : flux de fabrication par article
     function gammeSummary() {
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const dOf = v => typeof v === "number" ? (v > 1 ? new Date(Math.round((v - 25569) * 86400000)) : null) : null;
       const g = new Map(); let perimees = 0;
-      for (const [a, op, at, fin] of built.rows) { const d = dOf(fin); if (d && d < today) { perimees++; continue; } if (!g.has(a)) g.set(a, []); g.get(a).push([Number(op) || 0, groupOf(String(at).trim())]); }
+      for (const [a, op, at, fin, S] of built.rows) { const d = dOf(fin); if (d && d < today) { perimees++; continue; } if (!g.has(a)) g.set(a, []); g.get(a).push([Number(op) || 0, Ref.grp(String(at).trim(), S)]); }
       const flux = new Map();
-      for (const [a, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (!ats.includes(at)) ats.push(at); }); const k = ats.map(x => ctx.atelierLabel(x)).join(" → "); flux.set(k, (flux.get(k) || 0) + 1); }
+      for (const [a, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (!ats.includes(at)) ats.push(at); }); const k = ats.map(x => nomAt(x)).join(" → "); flux.set(k, (flux.get(k) || 0) + 1); }
       const top = [...flux].sort((a, b) => b[1] - a[1]).slice(0, 8);
-      return `<div class="msg info"><b>${fmtN(g.size)}</b> articles, <b>${fmtN(flux.size)}</b> flux de fabrication distincts${perimees ? ` · ${fmtN(perimees)} lignes de gamme périmées écartées` : ""}. Article : colonne A, atelier : colonne F (code atelier). Un OF en cours prend le flux de son article ; un article absent de la gamme garde le seul centre de charge de l'OF.<br>
+      return `<div class="msg info"><b>${fmtN(g.size)}</b> articles, <b>${fmtN(flux.size)}</b> flux de fabrication distincts${perimees ? ` · ${fmtN(perimees)} lignes de gamme périmées écartées` : ""}. Article : colonne A, atelier : colonne F (code atelier). Un OF en cours prend le flux de son article ; un article absent de la gamme de son site garde le centre de charge de l'OF.<br>
         Flux les plus fréquents : ${top.map(([k, n]) => `${esc(k)} (${fmtN(n)})`).join(" · ")}</div>`;
     }
-    const groupOf = c => { for (const a of Object.values(ateliersDB)) if (a.actif !== false && (a.centres && a.centres.length ? a.centres : [a.code]).includes(c)) return a.code; return c; };
-    // Ajoute les centres de charge inconnus comme ateliers ; complète le site X3 manquant
-    async function syncAteliers() {
-      const sites = {};
-      if (curType === "charge") for (const r of Ref.deriveCharge(built.rows)) { if (r[2]) sites[r[2]] = sites[r[2]] || {}; }
-      else for (const r of Ref.deriveOF(built.rows).ofs) { const c = r[2], st = r[8]; if (!c) continue; sites[c] = sites[c] || {}; if (st) sites[c][st] = (sites[c][st] || 0) + 1; }
-      const owner = new Map();
-      for (const [k, a] of Object.entries(ateliersDB)) if (a.actif !== false) for (const c of (a.centres && a.centres.length ? a.centres : [a.code])) owner.set(c, k);
-      const upd = {}, added = [], cnt = {};
-      let ordre = 200;
-      for (const [c, cs] of Object.entries(sites)) {
-        const k = owner.get(c);
-        if (k) { cnt[k] = cnt[k] || {}; Object.entries(cs).forEach(([st, n]) => cnt[k][st] = (cnt[k][st] || 0) + n); continue; }
-        const site = Object.entries(cs).sort((a, b) => b[1] - a[1]).map(x => x[0])[0] || "";
-        if (ateliersDB[K(c)]) { upd[K(c) + "/actif"] = true; continue; }
-        upd[K(c)] = { code: c, libelle: c, centres: [c], site, actif: true, ordre: ordre++, aCompleter: true, assemblage: (APP_CONFIG.ATELIERS_ASSEMBLAGE || []).includes(c) || /ASS$/i.test(c) }; added.push(c);
+    const nomAt = c => { const a = Object.values(ateliersDB).find(x => x.code === c); return a ? App.labelAtelier(a) : c; };
+    // couples (centre de charge, site) qui n'ont pas d'atelier : N° d'un autre site, ou centre inconnu
+    function nouveauxCentres(ofs) {
+      const vus = new Map(); for (const r of ofs) if (r[2]) vus.set(r[2] + "|" + (r[8] || ""), [r[2], r[8] || ""]);
+      const codes = new Set(Object.values(ateliersDB).map(a => a.code));
+      return [...vus.values()].filter(([c, S]) => !codes.has(Ref.grp(c, S)));
+    }
+    // Ajoute les centres de charge sans atelier sur leur site ; complète le site X3 manquant
+    async function syncAteliers(rows) {
+      ateliersDB = await Store.get("ateliers") || {}; Ref.setAteliers(Object.values(ateliersDB));
+      const ofs = Ref.deriveOF(rows).ofs, upd = {}, added = []; let ordre = 200;
+      for (const [k, a] of Object.entries(ateliersDB)) if (!Ref.listeSites(a.site).length) {
+        const cs = a.centres && a.centres.length ? a.centres : [a.code], n = {}; for (const r of ofs) if (r[8] && cs.includes(r[2])) n[r[8]] = (n[r[8]] || 0) + 1;
+        const st = Object.entries(n).sort((x, y) => y[1] - x[1]).map(x => x[0])[0]; if (st) { a.site = st; upd[k + "/site"] = st; }
       }
-      for (const [k, cs] of Object.entries(cnt)) if (!ateliersDB[k].site) { const st = Object.entries(cs).sort((a, b) => b[1] - a[1]).map(x => x[0])[0]; if (st) upd[k + "/site"] = st; }
-      if (Object.keys(upd).length) { await Store.update("ateliers", upd); await journal(ctx, "atelier", added.join(", ") || "sites", "mise à jour depuis " + (curType === "charge" ? "l'encours de charge" : "YListOFFerm"), undefined, upd); }
+      Ref.setAteliers(Object.values(ateliersDB));
+      const ass = c => (APP_CONFIG.ATELIERS_ASSEMBLAGE || []).includes(c) || /ASS$/i.test(c);
+      for (const [c, S] of nouveauxCentres(ofs)) {
+        const code = Ref.grp(c, S), propre = code !== c; if (added.includes(code)) continue;
+        upd[K(code)] = { code, libelle: propre ? `${c} ${S}` : c, centres: [c], site: /^[A-Z]/i.test(c) && !propre ? "" : S, actif: true, ordre: ordre++, aCompleter: true, assemblage: ass(c) }; added.push(code);
+        ateliersDB[K(code)] = upd[K(code)]; Ref.setAteliers(Object.values(ateliersDB));
+      }
+      if (Object.keys(upd).length) { await Store.update("ateliers", upd); await journal(ctx, "atelier", added.join(", ") || "sites", "mise à jour depuis YListOFFerm", undefined, upd); }
       return added;
     }
     async function preview() {
-      ateliersDB = await Store.get("ateliers") || {};
-      if (curType === "charge" && !ylistOF) { ylistOF = new Set(); try { if (await Store.get("referentiels/ofencours/meta")) { await Ref.load(["ofencours"]); (Ref.data.ofs || []).forEach(r => ylistOF.add(r[0])); } else ylistOF = null; } catch (e) { ylistOF = null; } }
-      const T = Ref.TYPES[curType], mapping = {}; $$("#r-map select").forEach(s => mapping[s.dataset.k] = s.value === "" ? "" : +s.value);
+      ateliersDB = await Store.get("ateliers") || {}; Ref.setAteliers(Object.values(ateliersDB));
+      const T = Ref.TYPES[curType], mapping = {}; $$("#r-map select[data-k]").forEach(s => mapping[s.dataset.k] = s.value === "" ? "" : +s.value);
       const miss = T.fields.filter(f => f.req && mapping[f.k] === "");
       if (miss.length) { $("#r-prev").innerHTML = `<div class="msg warn">Champs obligatoires sans colonne : ${esc(miss.map(f => f.label).join(", "))}</div>`; built = null; return; }
-      built = Ref.buildRows(curType, file, mapping);
-      const C = ctx.campagne;
-      const started = C && C.statut === "ouverte" && Object.keys(await Store.get(`campagnes/${C.id}/lignes`) || {}).length > 0;
-      const lock = started && curType === "encours";
+      const choix = $("#r-site").value, col = mapping.site !== "" && mapping.site !== undefined, neuf = $("#r-site-new").value.trim().toUpperCase();
+      $("#r-site-new-l").classList.toggle("hidden", choix !== "+");
+      const non = t => { $("#r-prev").innerHTML = `<div class="msg warn">${t}</div>`; built = null; };
+      if (!choix || (choix === "+" && !/^[A-Z0-9]{2,6}$/.test(neuf))) return non("Indiquez le site de production de ce fichier.");
+      if (choix === "*" && !col) return non("Ce fichier n'a pas de colonne Site associée : choisissez le site auquel il appartient.");
+      const site = choix === "*" ? "" : choix === "+" ? neuf : choix;
+      if (site && !col && (file.annonce || []).length && file.annonce.some(x => x !== site)) return non(`Le fichier indique le site ${esc(file.annonce.join(", "))}, pas ${esc(site)} : choisissez le bon site${file.annonce.length > 1 ? ", et importez un fichier par site" : ""}.`);
+      built = Ref.buildRows(curType, file, mapping, site);
+      const sites = Object.entries(built.parSite).sort((a, b) => b[1].lignes - a[1].lignes), ex = curType === "itmmaster";
+      const resume = sites.map(([S, p]) => `<b>${esc(S)}</b> : ` + (ex ? `${fmtN(p.lignes)} articles dont ${fmtN(p.post)} post-consommation (exclus) et ${fmtN(p.immediat)} immédiat${p.autres ? `, ${fmtN(p.autres)} autres types` : ""}` : `${fmtN(p.lignes)} lignes`)).join(" · ");
+      const autres = Object.entries(built.ignores || {}).filter(([k]) => ex && k).map(([k, n]) => `« ${esc(k)} » (${fmtN(n)})`).join(", ");
+      const total = sites.reduce((n, [, p]) => n + p.lignes, 0);
       $("#r-prev").innerHTML = `<div class="tbl-wrap"><table class="t"><thead><tr>${T.fields.map(f => `<th>${esc(f.label)}</th>`).join("")}</tr></thead><tbody>${built.rows.slice(0, 5).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-        <p><strong>${fmtN(built.rows.length)}</strong> lignes valides, <strong>${fmtN(built.rejets.length)}</strong> rejetées.${built.rejets.length ? " Exemples : " + esc(built.rejets.slice(0, 5).map(r => ((file.fichiers && file.fichiers.length > 1) || (file.feuilles && file.feuilles.length > 1) ? "" : "ligne ") + r.ligne + " (" + r.motif + ")").join(" ; ")) : ""}</p>
-        ${curType === "ofencours" ? ofSummary() : curType === "charge" ? chargeSummary() : curType === "gamme" ? gammeSummary() : ""}
-        ${lock ? `<div class="msg warn">Les comptages ont commencé : le stock encours doit rester figé à la date de l'inventaire. <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="r-force" style="min-height:0"> Je confirme vouloir remplacer ce référentiel (réouverture explicite).</label></div>` : ""}
-        <button class="btn primary" id="r-ok">Remplacer le référentiel par ces ${fmtN(built.rows.length)} lignes</button>`;
+        <p><strong>${fmtN(built.rows.length)}</strong> lignes valides, <strong>${fmtN(built.rejets.length)}</strong> rejetées${built.autresSites ? `, ${fmtN(built.autresSites)} d'autres sites ignorées` : ""}.${built.rejets.length ? " Exemples : " + esc(built.rejets.slice(0, 5).map(r => ((file.fichiers && file.fichiers.length > 1) || (file.feuilles && file.feuilles.length > 1) ? "" : "ligne ") + r.ligne + " (" + r.motif + ")").join(" ; ")) : ""}</p>
+        <div class="msg info">Sites mis à jour — ${resume || "aucun"}. ${SEUL(curType) ? "Ce fichier remplace les OF de tous les sites." : "Les autres sites ne sont pas modifiés."}${autres ? `<br>Types ni « Post-consommation » ni « Immédiat », traités comme à inventorier : ${autres}.` : ""}</div>
+        ${curType === "ofencours" ? ofSummary() : curType === "gamme" ? gammeSummary() : ""}
+        <button class="btn primary" id="r-ok">Importer pour ${esc(sites.map(x => x[0]).join(", "))} (${fmtN(total)} lignes)</button>`;
       $("#r-ok").onclick = async () => {
         if (!$("#r-date").value) return toast("Indiquez la date d'extraction X3.", "warn");
-        if (lock && !($("#r-force") || {}).checked) return toast("Cochez la confirmation de réouverture.", "warn");
         if (!built.rows.length) return toast("Aucune ligne valide.", "warn");
         $("#r-ok").disabled = true; $("#r-ok").textContent = "Enregistrement…";
-        const meta = { type: curType, fichier: file.name.length > 300 ? file.name.slice(0, 297) + "…" : file.name, dateExtraction: $("#r-date").value, dateImport: nowIso(), auteur: ctx.user.uid, auteurNom: ctx.user.nom, nbLignes: built.rows.length, nbRejets: built.rejets.length };
+        const parSite = Object.fromEntries(sites.map(([S, p]) => [S, Object.assign({}, p, { noms: [file.name], date: $("#r-date").value, rejets: built.rejets.length })]));
         try {
-          const avant = await Store.get("referentiels/" + curType + "/meta");
-          await Store.set("referentiels/" + curType, { meta, data: JSON.stringify(built.rows) });
-          await Store.push("referentielsHistorique", meta);
-          await journal(ctx, "referentiel", curType, "import", avant, meta);
-          let extra = "";
-          if (curType === "ofencours" || curType === "charge") { const added = await syncAteliers(); if (added.length) extra = ` ${added.length} atelier(s) ajouté(s) : à compléter dans l'onglet Ateliers.`; }
-          toast(`${Ref.TYPES[curType].label} : ${fmtN(built.rows.length)} lignes importées.${extra}`, "ok", 9000);
+          const extra = await enregistrer(curType, built.rows, built.iS, parSite, S => $("#r-ok").textContent = `Enregistrement ${S}…`);
+          toast(`${T.label} : ${fmtN(total)} lignes importées pour ${sites.map(x => x[0]).join(", ")}.${extra}`, "ok", 9000);
           $("#r-panel").classList.add("hidden"); render();
         } catch (e) { toast("Import impossible : " + e.message, "err", 8000); $("#r-ok").disabled = false; }
       };

@@ -258,3 +258,6 @@ table.t.rec textarea:disabled { background: #eceff2; cursor: not-allowed; } tabl
 table.t.rec td.n, table.t.rec th.n { text-align: right; }
 table.t.rec.prev td, table.t.rec.prev th { padding: 7px 8px; }
 table.t.rec.prev .fl { min-width: 140px; }
+tr.r-type td { background: #e4ebf3; }
+#r-list td.row { display: table-cell; } #r-list td.row button { margin: 2px 6px 2px 0; }
+#m-zone { display: block; border: 2px dashed #9aa5b1; border-radius: 8px; padding: 16px; text-align: center; cursor: pointer; } #m-zone.on, #m-zone:hover { border-color: #0b5ed7; background: #f2f7ff; } #m-zone input { display: block; margin: 10px auto 0; }

@@ -6,7 +6,7 @@
                      Voir GUIDE.md avant de basculer.
    ===================================================================== */
 window.APP_CONFIG = {
-  VERSION: "3.4.1",
+  VERSION: "4.1.0",
   MODE: "firebase",
 
   // Projet Firebase (repris de la v1). Activer "Authentication > E-mail/Mot de passe"
@@ -27,6 +27,7 @@ window.APP_CONFIG = {
 
   // Règles de gestion paramétrables
   SESSION_INACTIVITE_HEURES: 12,          // EF02
+  SITE_PRINCIPAL: "SO1",                  // site des gammes importées avant la gestion multi-sites
   UNITES: ["UN", "KG", "M", "L", "BA"],
   UNITES_DECIMALES: ["KG", "M", "L"],     // RG05
   MOTIFS_OF_NON_COMPTE: ["OF soldé", "Aucun encours physique", "À recompter", "Autre"],

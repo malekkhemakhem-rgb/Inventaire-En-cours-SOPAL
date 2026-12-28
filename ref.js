@@ -5,17 +5,13 @@
   const CFG = window.APP_CONFIG;
 
   const TYPES = {
-    articles: { label: "Articles", usage: "Contrôle du code, désignation et unité proposées", fields: [
-      { k: "code", label: "Code article + version", req: true, guess: ["code article", "article", "code", "itmref", "reference", "référence"] },
-      { k: "designation", label: "Désignation", req: true, guess: ["designation", "désignation", "libelle", "libellé", "itmdes"] },
-      { k: "unite", label: "Unité de stock", req: false, guess: ["unite", "unité", "stu", "um", "unit"] }] },
     ofencours: { label: "OF en cours (YListOFFerm)", usage: "OF attendus par atelier, liens article / OF, composants des OF (fenêtre d'assemblage)", fields: [
       { k: "article", label: "Article parent", req: true, guess: ["article parent", "article"] },
       { k: "atelier", label: "Centre de charge (atelier)", req: true, guess: ["centre de charge", "atelier", "centre"] },
       { k: "of", label: "OF", req: true, guess: ["of", "numero of", "n° of", "mfgnum"] },
       { k: "situation", label: "Situation de l'OF (Flag Suivi)", req: true, guess: ["flag suivi", "situation", "statut"] },
       { k: "composant", label: "Composant", req: false, guess: ["composant"] },
-      { k: "site", label: "Site de production", req: false, guess: ["site de prod", "site"] },
+      { k: "site", label: "Site de production", req: true, guess: ["site de prod", "site"] },
       { k: "prevue", label: "Qté prévue", req: false, guess: ["qte prevue"] },
       { k: "realise", label: "Qté réalisée", req: false, guess: ["qte realise"] },
       { k: "restante", label: "Qté restante", req: false, guess: ["qte restante"] },
@@ -34,17 +30,18 @@
       { k: "article", label: "Article", req: true, guess: ["article", "itmref"] },
       { k: "operation", label: "N° opération", req: true, guess: ["no opér", "no oper", "n° op", "operation", "opération"] },
       { k: "atelier", label: "Atelier (centre de charge)", req: true, guess: ["atelier", "centre de charge", "centre"] },
-      { k: "datefin", label: "Date de fin de validité", req: false, guess: ["datfval", "date fin", "fin validite"] }] },
-    encours: { label: "Stock encours X3", usage: "Rapprochement et alerte « manque saisie MAG »", fields: [
-      { k: "article", label: "Article", req: true, guess: ["code article", "article", "itmref"] },
-      { k: "of", label: "N° OF", req: true, guess: ["numero of", "numéro of", "of", "mfgnum", "lot"] },
-      { k: "qte", label: "Quantité encours", req: true, guess: ["quantite", "quantité", "qte", "stock", "encours"] },
+      { k: "datefin", label: "Date de fin de validité", req: false, guess: ["datfval", "date fin", "fin validite"] },
       { k: "site", label: "Site", req: false, guess: ["site", "stofcy"] }] },
-    exclus: { label: "Articles exclus", usage: "Ligne refusée avec le motif (post-consommation…)", fields: [
-      { k: "article", label: "Article", req: true, guess: ["code article", "article", "code", "itmref"] },
-      { k: "motif", label: "Motif", req: false, guess: ["motif", "raison", "commentaire"] }] }
+    itmmaster: { label: "Articles et exclusions (YITMMASTER)", usage: "Codes et désignations des articles de chaque site ; « Post-consommation » : article exclu sur ce site, « Immédiat » : à inventorier", fields: [
+      { k: "code", label: "Code article", req: true, guess: ["code article", "article", "code", "itmref"] },
+      { k: "designation", label: "Désignation", req: false, guess: ["designation", "désignation", "itmdes"] },
+      { k: "type", label: "Type (Post-consommation / Immédiat)", req: true, guess: ["type", "mode de consommation"] },
+      { k: "unite", label: "Unité de stock (facultatif)", req: false, guess: ["unite de stock", "unité de stock", "stu"] },
+      { k: "site", label: "Site", req: false, guess: ["site", "stofcy"] }] }
   };
-  const ORDER = ["articles", "ofencours", "gamme", "encours", "exclus"];   // l'encours de charge n'est plus utilisé (flux = gamme)
+  const ORDER = ["ofencours", "itmmaster", "gamme"];   // données rangées site par site
+  const estPostConso = t => /post.{0,3}conso/i.test(String(t || ""));
+  const estSite = x => /^[A-Z]{2}\d$/.test(String(x ?? "").trim());
   const NUMERIC = ["qte", "prix", "prevue", "realise", "restante", "besoin", "consommee", "operation"];
   const fold = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
@@ -66,9 +63,10 @@
     return k ? m[k] : null;
   }
   function deriveOF(rows) {
-    const ofs = new Map(), liens = new Set(), comps = new Map(), hors = new Map(), refus = new Map(), enc = new Set();
+    const sites = new Map(), ofs = new Map(), liens = new Set(), comps = new Map(), hors = new Map(), refus = new Map(), enc = new Set();
     for (const [a, at, of, sit, comp, site, prevue, realise, restante, besoin, conso] of rows) {
       const A = norm(a), O = norm(of), AT = String(at ?? "").trim(), C = norm(comp);
+      if (site && (!sites.has(O) || enCours(sit))) sites.set(O, norm(site));
       if (!enCours(sit)) {
         const rq = remarqueSituation(sit);
         if (!rq) { if (!refus.has(O)) refus.set(O, String(sit || "sans situation")); continue; }
@@ -89,7 +87,7 @@
     }
     for (const O of enc) { hors.delete(O); refus.delete(O); }
     for (const O of hors.keys()) refus.delete(O);
-    return { ofs: [...ofs.values()], liens: [...liens].map(x => x.split("|")), comps: [...comps.values()], hors: [...hors.entries()], refus: [...refus.entries()] };
+    return { ofs: [...ofs.values()], liens: [...liens].map(x => x.split("|")), comps: [...comps.values()], hors: [...hors.entries()], refus: [...refus.entries()], sites: [...sites.entries()] };
   }
 
   // Encours de charge (YENC-CHARG) : une ligne par opération restante de chaque OF.
@@ -127,46 +125,59 @@
   }
   async function cacheGet(k) { try { const db = await idb(); return await new Promise(res => { const q = db.transaction("ref").objectStore("ref").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
   async function cachePut(k, v) { try { const db = await idb(); await new Promise(res => { const tx = db.transaction("ref", "readwrite"); tx.objectStore("ref").put(v, k); tx.oncomplete = res; tx.onerror = res; }); } catch (e) { /* cache facultatif */ } }
-  async function rawData(t, m) {
+  async function rawData(t, m, chemin) {
+    chemin = chemin || "referentiels/" + t + "/data";
     const parse = raw => typeof raw === "string" ? JSON.parse(raw) : (raw || []);
-    if (Store.mode !== "firebase" || !window.indexedDB) return parse(await Store.get("referentiels/" + t + "/data"));
+    if (Store.mode !== "firebase" || !window.indexedDB) return parse(await Store.get(chemin));
     const stamp = [CFG.FIREBASE && CFG.FIREBASE.projectId, m.dateImport, m.nbLignes, m.fichier].join("|");
     const c = await cacheGet(t);
     if (c && c.stamp === stamp) return parse(c.raw);
-    const raw = await Store.get("referentiels/" + t + "/data");
+    const raw = await Store.get(chemin);
     await cachePut(t, { stamp, raw });
     return parse(raw);
   }
 
+  // Rangement : referentiels/index/{type}/{site} = description, referentiels/sites/{type}/{site} = données.
+  // Un import « commun » (fait avant la gestion multi-sites : referentiels/{type}) ne sert qu'aux sites sans import propre.
+  const SITE_PRINCIPAL = CFG.SITE_PRINCIPAL || "SO1";
+  async function blocs(t, index) {
+    const out = await Promise.all(Object.entries((index || {})[t] || {}).map(async ([S, m]) => ({ site: unK(S), meta: m, rows: m.nbLignes ? await rawData(t + "@" + S, m, `referentiels/sites/${t}/${S}`) : [] })));
+    const m = await Store.get("referentiels/" + t + "/meta");
+    if (m) out.push({ site: "", meta: m, rows: await rawData(t, m) });
+    return out;
+  }
   async function load(types) {
     types = types || ORDER;
     const wantOF = types.some(t => ["ofs", "liens", "ofencours"].includes(t));
-    const simple = types.filter(t => !["ofs", "liens", "ofencours", "charge", "gamme"].includes(t));
-    await Promise.all(simple.map(async t => {
-      const m = await Store.get("referentiels/" + t + "/meta");
-      if (m) {
-        data[t] = await rawData(t, m);
-        meta[t] = m;
-      } else {
-        await loadInitial();
-        data[t] = window.REF_INITIAL[t].rows; meta[t] = Object.assign({ initial: true }, window.REF_INITIAL[t].meta);
-      }
+    const simple = types.filter(t => ["articles", "exclus"].includes(t));
+    const index = await Store.get("referentiels/index") || {};
+    // YITMMASTER donne les articles ET les exclusions. Avant son premier import, les anciens référentiels Articles et Articles exclus servent encore.
+    const itm = simple.length && Object.keys(index.itmmaster || {}).length ? (await blocs("itmmaster", index)).filter(b => b.site) : null;
+    if (itm) {
+      if (simple.includes("articles")) data.articles = itm.map(b => ({ site: b.site, meta: b.meta, rows: b.rows.map(l => [l[0], l[1], l[3]]) }));
+      if (simple.includes("exclus")) data.exclus = itm.map(b => ({ site: b.site, meta: b.meta, rows: b.rows.filter(l => estPostConso(l[2])).map(l => [l[0], l[2]]) }));
+      simple.forEach(t => meta[t] = itm[0].meta);
+    } else await Promise.all(simple.map(async t => {
+      data[t] = await blocs(t, index); meta[t] = (data[t][0] || {}).meta;
+      if (!data[t].length) { await loadInitial(); const R = window.REF_INITIAL[t]; meta[t] = Object.assign({ initial: true }, R.meta); data[t] = [{ site: "", meta: meta[t], rows: R.rows }]; }
     }));
     if (wantOF) {
-      const m = await Store.get("referentiels/ofencours/meta");
-      if (m) {
-        Object.assign(data, deriveOF(await rawData("ofencours", m)));
-        meta.ofencours = m;
+      // un seul fichier YListOFFerm pour tous les sites (colonne G) ; l'ancien import n'est plus lu dès qu'il est remplacé
+      const tous = await blocs("ofencours", index), b = tous.some(x => x.site) ? tous.filter(x => x.site) : tous;
+      if (b.length) {
+        Object.assign(data, deriveOF(b.flatMap(x => x.rows)));
+        meta.ofencours = b[0].meta;
       } else {
         await loadInitial();
-        data.ofs = window.REF_INITIAL.ofs.rows; data.liens = window.REF_INITIAL.liens.rows; data.comps = []; data.hors = []; data.refus = [];
+        data.ofs = window.REF_INITIAL.ofs.rows; data.liens = window.REF_INITIAL.liens.rows; data.comps = []; data.hors = []; data.refus = []; data.sites = [];
         meta.ofencours = Object.assign({ initial: true }, window.REF_INITIAL.ofs.meta);
       }
       meta.ofs = meta.liens = meta.ofencours;
       data.charge = null; delete meta.charge;          // flux de fabrication : gamme seulement (encours de charge abandonné)
-      const mg = await Store.get("referentiels/gamme/meta");
-      if (mg) { data.gamme = await rawData("gamme", mg); meta.gamme = mg; }
-      else { data.gamme = null; delete meta.gamme; }
+      // une gamme importée avant la gestion multi-sites est celle du site principal
+      const g = await blocs("gamme", index);
+      data.gamme = g.filter(x => x.site || !g.some(y => y.site === SITE_PRINCIPAL)).map(x => x.site ? x : Object.assign({}, x, { site: SITE_PRINCIPAL }));
+      if (data.gamme.length) meta.gamme = data.gamme[0].meta; else { data.gamme = null; delete meta.gamme; }
     }
     buildIndex(wantOF ? simple.concat(["ofs", "liens"]) : simple);
   }
@@ -187,25 +198,65 @@
   const estMP = C => /^M/.test(norm(C));
   function ofMP(O) {                                // l'article de l'OF suit-il la règle matières premières ?
     const cs = idx.comp && idx.comp.get(O); if (!cs || !cs.size) return false;
-    const l = [...cs.keys()].filter(C => !(idx.excl && idx.excl.has(C))); if (!l.length) return false; return MP.mode === "un" ? l.some(estMP) : l.every(estMP);
+    const l = [...cs.keys()].filter(C => !excluOF(C, O)); if (!l.length) return false; return MP.mode === "un" ? l.some(estMP) : l.every(estMP);
   }
   const tolere = (A, O) => idx.ofKey && idx.ofKey.has(A + "|" + O) ? ofMP(O) : estMP(A);
   // quantité au-delà de laquelle une saisie est un dépassement
   const limiteLigne = (A, O, prevue) => prevue === null || prevue === undefined ? null : prevue * (1 + (tolere(A, O) ? MP.tolerance : 0) / 100);
+  const listeSites = x => String(x || "").toUpperCase().split(/[\s,;|\/]+/).filter(Boolean);
+  let ateliersSites = new Map();                     // code d'atelier -> sites X3
   function setAteliers(list) {
-    groupMap = new Map();
+    groupMap = new Map(); ateliersSites = new Map();
     concernes = list && list.length ? new Set(list.filter(estConcerne).map(a => a.code)) : null;
-    for (const a of list || []) for (const c of (a.centres && a.centres.length ? a.centres : [a.code])) groupMap.set(String(c).trim(), a.code);
+    for (const a of [...(list || [])].sort((x, y) => (x.actif === false) - (y.actif === false))) {
+      const sites = listeSites(a.site); ateliersSites.set(a.code, sites);
+      for (const c of (a.centres && a.centres.length ? a.centres : [a.code])) pushTo(groupMap, String(c).trim(), { code: a.code, sites });
+    }
   }
-  const grp = c => groupMap.get(c) || c;
+  const sitesAtelier = code => ateliersSites.get(code) || [];
+  // Atelier d'un centre de charge pour un site. Un N° (13, 03…) existe sur plusieurs sites : il ne vaut que pour les sites de l'atelier ;
+  // un code propre à un site (SGUSI, APASS…) désigne le même atelier quel que soit le site de l'OF.
+  function grp(c, site) {
+    const l = groupMap.get(c); if (!l) return c;
+    if (!site) return l[0].code;
+    const a = l.find(x => x.sites.includes(site)) || l.find(x => !x.sites.length) || (/^[A-Z]/i.test(c) ? l[0] : null);
+    return a ? a.code : c + "-" + site;
+  }
+  // ---------- règles par site ----------
+  const siteOF = O => (idx.siteOF && idx.siteOF.get(O)) || "";
+  // motif d'exclusion d'un article ("" : à inventorier). Plusieurs sites possibles (atelier multi-sites) : exclu seulement s'il l'est partout
+  function exclu(A, sites) {
+    if (!idx.exclSite) return "";
+    const S = (sites || []).filter(Boolean), l = S.length ? S.map(x => idx.exclSite.get(x) || idx.exclCommun) : idx.exclSite.size ? [...idx.exclSite.values()] : [idx.exclCommun];
+    return l.length && l.every(m => m && m.has(A)) ? l[0].get(A) : "";
+  }
+  const excluOF = (C, O) => !!exclu(C, [siteOF(O)]);
+  function connu(A, sites) {
+    const S = (sites || []).filter(Boolean); if (!S.length) return idx.art.has(A);
+    return S.some(x => { const m = idx.artSite.get(x) || idx.artCommun; return (m ? m.has(A) : idx.art.has(A)) || !!(idx.artYL && idx.artYL.get(x) && idx.artYL.get(x).has(A)); });
+  }
   function buildIndex(types) {
-    if (types.includes("exclus")) { idx.excl = new Map(); for (const [a, m] of data.exclus) idx.excl.set(norm(a), m || "Article exclu"); }
+    if (types.includes("exclus")) {
+      idx.exclSite = new Map(); idx.exclCommun = null;
+      for (const b of data.exclus) { const m = new Map(); for (const [a, t] of b.rows) m.set(norm(a), t || "Article exclu"); if (b.site) idx.exclSite.set(b.site, m); else idx.exclCommun = m; }
+    }
     idx.transf = new Map();
-    if (types.includes("articles")) { idx.art = new Map(); for (const [c, d, u] of data.articles) idx.art.set(norm(c), { d: String(d ?? ""), u: norm(u) }); }
+    if (types.includes("articles")) {
+      idx.art = new Map(); idx.artSite = new Map(); idx.artCommun = null;
+      for (const b of [...data.articles].sort((x, y) => !!x.site - !!y.site)) {
+        const m = new Set(); for (const [c, d, u] of b.rows) { const C = norm(c), p = idx.art.get(C); m.add(C); idx.art.set(C, { d: String(d || (p && p.d) || ""), u: norm(u) || (p && p.u) || "" }); }
+        if (b.site) idx.artSite.set(b.site, m); else idx.artCommun = m;
+      }
+    }
     if (types.includes("ofs")) {
+      // articles et composants des OF de chaque site : connus même si YITMMASTER ne les contient pas (désignation vide)
+      idx.artYL = new Map(); const so = new Map(data.sites || []);
+      const yl = (A, O) => { if (!A) return; const S = so.get(O) || ""; if (!idx.artYL.has(S)) idx.artYL.set(S, new Set()); idx.artYL.get(S).add(A); if (idx.art && !idx.art.has(A)) idx.art.set(A, { d: "", u: "" }); };
+      for (const l of data.liens || []) yl(norm(l[1]), norm(l[0]));
+      idx.siteOF = new Map(data.sites || []);
       idx.ofKey = new Map(); idx.ofByOF = new Map(); idx.ofByAtelier = new Map();
       for (const [of, a, at, q, st, de, re, rest, site] of data.ofs) {
-        const O = norm(of), A = norm(a), CC = String(at ?? "").trim(), AT = grp(CC), Q = num(q) || 0;
+        const O = norm(of), A = norm(a), CC = String(at ?? "").trim(), AT = grp(CC, norm(site)), Q = num(q) || 0;
         idx.ofKey.set(A + "|" + O, { qte: Q, atelier: AT, centre: CC, statut: st || "", dernier: de || "", realise: re ?? null, restante: rest ?? null, site: site || "" });
         if (!idx.ofByOF.has(O)) idx.ofByOF.set(O, []);
         if (!idx.ofByOF.get(O).some(x => x.article === A && x.atelier === AT)) idx.ofByOF.get(O).push({ article: A, atelier: AT, qte: Q });
@@ -237,14 +288,17 @@
       idx.fluxOf = null; idx.flux = null; idx.fluxByAtelier = null; idx.gammeFlux = null;
       if (data.gamme) {
         const today = new Date(); today.setHours(0, 0, 0, 0);
-        const g = new Map();
-        for (const [a, op, at, fin] of data.gamme) {
-          const d = dateOf(fin); if (d && d < today) continue;            // ligne de gamme périmée
-          const A = norm(a), n = num(op), C = String(at ?? "").trim(); if (!A || !C) continue;
-          if (!g.has(A)) g.set(A, []); g.get(A).push([n === null ? 9999 : n, grp(C)]);
+        idx.gammeFlux = new Map();                     // site -> article -> ateliers
+        for (const b of data.gamme) {
+          const g = new Map(), G = new Map();
+          for (const [a, op, at, fin] of b.rows) {
+            const d = dateOf(fin); if (d && d < today) continue;            // ligne de gamme périmée
+            const A = norm(a), n = num(op), C = String(at ?? "").trim(); if (!A || !C) continue;
+            if (!g.has(A)) g.set(A, []); g.get(A).push([n === null ? 9999 : n, grp(C, b.site)]);
+          }
+          for (const [A, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (at && !ats.includes(at)) ats.push(at); }); G.set(A, ats); }
+          idx.gammeFlux.set(b.site, G);
         }
-        idx.gammeFlux = new Map();
-        for (const [A, l] of g) { const ats = []; l.sort((x, y) => x[0] - y[0]).forEach(([, at]) => { if (at && !ats.includes(at)) ats.push(at); }); idx.gammeFlux.set(A, ats); }
       }
       const realOF = meta.ofencours && !meta.ofencours.initial;
       if (realOF && idx.gammeFlux) {
@@ -264,9 +318,11 @@
         const vus = new Set();
         // les ateliers non concernés par l'inventaire sont retirés du flux (ils ne sont ni attendus ni bloquants)
         const garde = ats => ats.filter(a => a && (!concernes || concernes.has(a)));
-        idx.ateliersNonConcernes = concernes ? [...new Set([...idx.gammeFlux.values()].flat())].filter(a => !concernes.has(a)) : [];
-        const fluxArticle = (A, O, centre) => { const g = idx.gammeFlux.get(A);
-          if (g && g.length) return [garde(g), "gamme de l'article"]; return [garde([centre]), "article absent de la gamme : centre de charge de l'OF"]; };
+        idx.ateliersNonConcernes = concernes ? [...new Set([...idx.gammeFlux.values()].flatMap(G => [...G.values()].flat()))].filter(a => !concernes.has(a)) : [];
+        const fluxArticle = (A, O, centre) => { const G = idx.gammeFlux.get(siteOF(O)), g = G && G.get(A);
+          if (g && g.length) return [garde(g), "gamme de l'article"];
+          const c = garde([centre]);                                       // article absent de la gamme de son site
+          return [c.length ? c : garde([...new Set((idx.ofByOF.get(O) || []).map(x => x.atelier))]), "article absent de la gamme de son site : centre de charge de l'OF"]; };
         idx.fluxArticle = fluxArticle;
         for (const [k, oi] of idx.ofKey) {
           const i = k.indexOf("|"), A = k.slice(0, i), O = k.slice(i + 1); if (vus.has(O)) continue; vus.add(O);
@@ -277,12 +333,32 @@
     }
     if (types.includes("liens")) { idx.lien = new Set(); idx.lienByArt = new Map(); for (const [of, a] of data.liens) { idx.lien.add(norm(a) + "|" + norm(of)); pushTo(idx.lienByArt, norm(a), norm(of)); }
       if (idx.charge) for (const [O, c] of idx.charge) if (!idx.lien.has(c.article + "|" + O)) { idx.lien.add(c.article + "|" + O); pushTo(idx.lienByArt, c.article, O); } }
-    if (types.includes("encours")) { idx.enc = new Map(); for (const [a, of, q, s] of data.encours) { const k = norm(a) + "|" + norm(of); const prev = idx.enc.get(k); idx.enc.set(k, { qte: (prev ? prev.qte : 0) + (num(q) || 0), site: s || (prev && prev.site) || "" }); } idx.encByArt = new Map(); for (const k of idx.enc.keys()) { const i = k.indexOf("|"); pushTo(idx.encByArt, k.slice(0, i), k.slice(i + 1)); } }
   }
 
   // ---------- import ----------
+  function estYitm(rows) {
+    const S = (rows || []).slice(0, 300), part = f => S.length ? S.filter(f).length / S.length : 0;
+    return part(l => estSite(l[2])) > 0.8 && part(l => /imm[ée]diat|post.{0,3}conso|pas de gestion/i.test(l[18] || "")) > 0.8;
+  }
+  // Import en masse : reconnaît le référentiel, le site (gamme) et la date d'extraction d'un fichier lu
+  function detecter(file) {
+    const H = file.headers.map(h => fold(h).replace(/\s+/g, " ")), titre = fold(file.titre), a = t => H.some(h => h.includes(t));
+    const type = a("flag suivi") && a("centre de charge") && a("composant") ? "ofencours" : estYitm(file.rows) ? "itmmaster" : /gamme/.test(titre) || (a("atelier") && (a("no oper") || a("operation"))) ? "gamme" : "";
+    return { type, sites: sitesAnnonces(file), date: dateExtraction(file) };
+  }
+  // « Borne de site du : SO1 au : SO1 » au-dessus des en-têtes
+  const sitesAnnonces = file => [...new Set([...String(file.titre || "").matchAll(/site\s+du\s*:\s*([A-Z]{2}\d)\s+au\s*:\s*([A-Z]{2}\d)/gi)].flatMap(m => [m[1].toUpperCase(), m[2].toUpperCase()]))];
+  // date d'édition de l'état X3, écrite au-dessus des en-têtes (numéro de série Excel ou jj/mm/aaaa) -> aaaa-mm-jj
+  function dateExtraction(file) {
+    const t = String(file.titre || ""), n = t.match(/(?:^|\s)(4[4-9]\d{3})(?=\s|$)/), d = n ? null : t.match(/(\d{2})\/(\d{2})\/(20\d{2})/);
+    return n ? new Date((+n[1] - 25569) * 86400000).toISOString().slice(0, 10) : d ? `${d[3]}-${d[2]}-${d[1]}` : "";
+  }
   function guessMapping(type, headers, rows) {
     const map = guessByHeader(type, headers);
+    // YITMMASTER : article en A, désignation en B, site en C, type en S (les en-têtes de l'export sont décalés)
+    if (type === "itmmaster" && estYitm(rows)) return { code: 0, designation: 1, type: 18, site: 2 };
+    // colonne « Site » reconnue par son titre mais sans code de site : ignorée
+    if (type !== "ofencours" && map.site !== undefined && rows && !rows.slice(0, 300).some(r => estSite(r[map.site]))) delete map.site;
     if (type === "gamme" && rows && rows.length) {
       Object.assign(map, guessGammeByContent(rows, map));
       // export XGAMMEFAB : article en colonne A, code atelier en colonne F (n° d'opération en E)
@@ -327,7 +403,9 @@
     return map;
   }
   // Construit les lignes du référentiel à partir d'un fichier lu et d'un mapping colonne -> champ.
-  function buildRows(type, file, mapping) {
+  // site : "" = selon la colonne Site du fichier ; sinon seules les lignes de ce site sont gardées (toutes, si le fichier n'a pas de colonne Site)
+  function buildRows(type, file, mapping, site) {
+    const iS = TYPES[type].fields.findIndex(f => f.k === "site"), aCol = mapping.site !== undefined && mapping.site !== "", parSite = {}; let autres = 0;
     const fields = TYPES[type].fields, rows = [], rejets = [], ignores = {}, kept = {}, seen = new Set(); let doublons = 0;
     file.rows.forEach((r, i) => {
       const out = fields.map(f => mapping[f.k] === undefined || mapping[f.k] === "" ? "" : r[mapping[f.k]]);
@@ -340,6 +418,17 @@
       });
       const bad = fields.find((f, j) => f.req && out[j] === undefined);
       if (bad) { rejets.push({ ligne: file.src ? file.src[i] : i + 2, motif: "Nombre invalide : " + bad.label }); return; }
+      let S = "";
+      if (iS >= 0) {
+        S = norm(out[iS]) || (aCol ? "" : site || "");
+        if (!S || !/^[A-Z0-9]{2,6}$/.test(S)) { rejets.push({ ligne: file.src ? file.src[i] : i + 2, motif: S ? "Site invalide : " + S.slice(0, 20) : "Site vide" }); return; }
+        if (site && S !== site) { autres++; return; }
+        out[iS] = S; parSite[S] = parSite[S] || { lignes: 0, post: 0, immediat: 0, autres: 0 };
+      }
+      if (type === "itmmaster") {
+        const p = parSite[S], k = S + "|" + out[0]; if (seen.has(k)) { doublons++; return; } seen.add(k);
+        if (estPostConso(out[2])) p.post++; else if (/imm[ée]diat/i.test(out[2])) p.immediat++; else { p.autres++; ignores[out[2]] = (ignores[out[2]] || 0) + 1; }
+      }
       if (type === "charge") {
         const sit = out[fields.findIndex(f => f.k === "situation")];
         if (!enCours(sit)) { ignores[sit || "(vide)"] = (ignores[sit || "(vide)"] || 0) + 1; return; }
@@ -351,9 +440,9 @@
         kept[sit] = (kept[sit] || 0) + 1;
         const key = JSON.stringify(out); if (seen.has(key)) { doublons++; return; } seen.add(key);
       }
-      rows.push(out);
+      rows.push(out); if (S) parSite[S].lignes++;
     });
-    return { rows, rejets, ignores, kept, doublons };
+    return { rows, rejets, ignores, kept, doublons, parSite, autresSites: autres, iS };
   }
 
   // ---------- règles de gestion sur une ligne ----------
@@ -366,10 +455,10 @@
     if (!String(line.emplacement ?? "").trim()) errors.emplacement = "Emplacement obligatoire";
     if (!A) errors.article = "Code obligatoire";
     else {
-      const art = idx.art.get(A);
+      const art = idx.art.get(A), SO = !line.sansOF && siteOF(O), sites = SO ? [SO] : sitesAtelier(ctx.atelier), sur = sites.length ? " sur le site " + sites.join(", ") : "";
       if (!art) errors.article = "Code inconnu";                                     // RG01
-      else { res.designation = art.d; res.uniteStock = art.u; }
-      if (idx.excl.has(A)) errors.article = "Article exclu : " + idx.excl.get(A);      // RG02
+      else { res.designation = art.d; res.uniteStock = art.u; if (!connu(A, sites)) errors.article = "Code inconnu" + sur; }
+      const motif = exclu(A, sites); if (motif) errors.article = `Article exclu${sur} : ${motif}`;      // RG02
     }
     if (!line.sansOF) {
       if (!O) errors.of = "OF obligatoire";
@@ -377,7 +466,7 @@
       else if (A && !errors.article) {
         if (idx.ofHors && idx.ofHors.has(O)) alerts.push({ code: "HORS", msg: idx.ofHors.get(O) });
         const k = A + "|" + O;
-        if (!(idx.ofKey.has(k) || idx.lien.has(k) || idx.enc.has(k))) errors.of = "L'OF ne correspond pas à cet article";   // RG03
+        if (!(idx.ofKey.has(k) || idx.lien.has(k))) errors.of = "L'OF ne correspond pas à cet article";   // RG03
         else if (idx.fluxOf) {
           const fo = idx.fluxOf.get(O);
           if (!fo) alerts.push({ code: "RG04", msg: "OF sans quantité prévue restante" });
@@ -403,9 +492,6 @@
       if (q > 0 && !errors.qte) {
         const msg = depassement(A, O, q, line.unite, ctx.lines, ctx.id); if (msg) alerts.push({ code: "RG06", msg });
       }
-      // RG09
-      const e = idx.enc.get(k);
-      if (e && e.qte < 0) alerts.push({ code: "RG09", msg: "À vérifier : manque saisie MAG (encours X3 " + fmt(e.qte) + ")" });
       // RG11
       const dup = others.find(([, l]) => norm(l.lot) === norm(line.lot) && norm(l.emplacement) === norm(line.emplacement));
       if (dup) alerts.push({ code: "RG11", msg: "Déjà compté par " + (dup[1].auteurNom || "?") + " le " + new Date(dup[1].creeLe).toLocaleString("fr-FR") });
@@ -481,7 +567,7 @@
   // sinon le seul de même racine (4 premiers caractères) que l'article. Les autres composants d'un assemblage ne sont jamais cumulés.
   function transforme(O) {
     if (idx.transf.has(O)) return idx.transf.get(O);
-    const A = pfDe(O), cs = [...((idx.comp && idx.comp.get(O)) || new Map()).keys()].filter(C => C !== A && !(idx.excl && idx.excl.has(C)));
+    const A = pfDe(O), cs = [...((idx.comp && idx.comp.get(O)) || new Map()).keys()].filter(C => C !== A && !excluOF(C, O));
     const rac = cs.filter(C => !estMP(C) && C.slice(0, 4) === A.slice(0, 4)), T = !A ? null : cs.length === 1 ? cs[0] : rac.length === 1 ? rac[0] : null;
     idx.transf.set(O, T); return T;
   }
@@ -553,7 +639,7 @@
     const parAt = (ats, x) => { const q = new Map((x ? x.parAtelier : []).map(p => [p.atelier, p.qte]));
       return [...ats.map(a => ({ atelier: a, qte: q.get(a) || 0, horsFlux: false })), ...[...q].filter(([a]) => !ats.includes(a)).map(([a, v]) => ({ atelier: a, qte: v, horsFlux: true }))]; };
     const ajoute = (O, pfA, key, ats, x, type) => { const A = x ? x.article : pfA, pf = A === pfA;
-      const r = { id: pf ? O : O + "|" + A, of: O, article: A, pf, key, ateliers: ats, type, total: x ? x.qte : 0, prevue: x ? x.prevue : null, parAtelier: parAt(ats, x), det: x ? x.det : [] };
+      const r = { id: pf ? O : O + "|" + A, of: O, site: siteOF(O), article: A, pf, key, ateliers: ats, type, total: x ? x.qte : 0, prevue: x ? x.prevue : null, parAtelier: parAt(ats, x), det: x ? x.det : [] };
       r.pct = pctEcart(r.total, r.prevue); r.remarque = type === "dep" ? msgDep(r.pct) : type === "moins" ? msgMoins(r.pct) : type === "nc" ? "OF non compté – À vérifier !" : "Compté";
       detail.push(r); if (type !== "compte") rows.push(r); return r; };
     const juge = x => x.prevue === null ? "compte" : x.qte > x.limite + 1e-6 ? "dep" : x.qte < x.prevue - 1e-6 ? "moins" : "compte";
@@ -590,12 +676,12 @@
         const g = m.get(C || A), ma = g ? g.parAt : new Map(), total = r6([...ma.values()].reduce((s, x) => s + x, 0)), limite = limiteLigne(C || A, O, reste), vu = ma.size > 0;
         const statut = vu && total > limite + 1e-6 ? "Dépassement" : vu && total > reste + 1e-6 ? "Dans la tolérance" : vu && Math.abs(total - reste) <= 1e-6 ? "Conforme"
           : !fini ? (vu ? "Saisie en cours" : "Non saisi") : vu ? "Écart (en moins)" : reste <= 0 ? "Rien à compter" : ofVu || C ? "Non saisi" : "Non compté";
-        out.push({ of: O, article: A, composants: C ? [C] : reunis, key, ateliers: ats, prevue: r6(prevue), realisee: r6(realisee), reste: r6(reste), formule, mp, tol: tolere(C || A, O) ? MP.tolerance : 0, det: g ? g.det : [], pct: vu ? pctEcart(total, reste) : null, total, vu, fini, ecart: vu || statut === "Non compté" ? r6(total - reste) : null, statut,
+        out.push({ of: O, site: siteOF(O), article: A, composants: C ? [C] : reunis, key, ateliers: ats, prevue: r6(prevue), realisee: r6(realisee), reste: r6(reste), formule, mp, tol: tolere(C || A, O) ? MP.tolerance : 0, det: g ? g.det : [], pct: vu ? pctEcart(total, reste) : null, total, vu, fini, ecart: vu || statut === "Non compté" ? r6(total - reste) : null, statut,
           parAtelier: [...ats.map(a => ({ atelier: a, qte: ma.has(a) ? r6(ma.get(a)) : null, horsFlux: false })), ...[...ma].filter(([a]) => !ats.includes(a)).map(([a, q]) => ({ atelier: a, qte: r6(q), horsFlux: true }))] });
       };
       const p = prevueFlux(O, A), eg = (x, y) => Math.abs(x - y) <= 1e-6, reunis = [], seuls = [], T = transforme(O);
       for (const C of (idx.comp.get(O) || new Map()).keys()) {
-        if (C === A || (idx.excl && idx.excl.has(C))) continue;
+        if (C === A || excluOF(C, O)) continue;
         if (C === T) { reunis.push(C); continue; }     // même article avant transformation : cumulé avec l'article de l'OF
         const c = attenduComposant(O, C), pv = c.mp ? oi.qte || 0 : c.besoin || 0, meme = c.mp === artMP && eg(pv, oi.qte || 0) && eg(Math.max(0, c.attendu), p.q);
         if (meme && !m.has(C)) reunis.push(C); else seuls.push([C, c, meme]);
@@ -608,7 +694,7 @@
     return out.sort((a, b) => a.article.localeCompare(b.article) || a.of.localeCompare(b.of) || a.composants.join().localeCompare(b.composants.join()));
   }
 
-  // OF en cours possibles pour un article (OF attendus + stock encours X3 + liens article / OF), atelier de la fiche en premier
+  // OF en cours possibles pour un article (OF attendus + liens article / OF), atelier de la fiche en premier
   // Composant C de l'OF O : quantité attendue dans l'atelier = consommée (sortie sur l'OF) − réalisée × lien
   function attenduComposant(O, C) {
     const ci = idx.comp && idx.comp.get(O) && idx.comp.get(O).get(C); if (!ci) return null;
@@ -624,17 +710,16 @@
   // pas les OF des produits finis dont l'article est un composant
   function ofsFor(article, atelier, opts) {
     const A = norm(article), seen = new Map();
-    const add = O => { if (!seen.has(O)) { const oi = idx.ofKey && idx.ofKey.get(A + "|" + O), e = idx.enc && idx.enc.get(A + "|" + O);
+    const add = O => { if (!seen.has(O)) { const oi = idx.ofKey && idx.ofKey.get(A + "|" + O);
       const ci = idx.comp && idx.comp.get(O) && idx.comp.get(O).get(A), ch = idx.charge && idx.charge.get(O);
       const fo = idx.fluxOf && idx.fluxOf.get(O), flux = fo && fo.article === A ? fo : null;
       let at = oi ? oi.atelier : (((idx.ofByOF && idx.ofByOF.get(O)) || [])[0] || {}).atelier || "";
       if (flux) at = flux.ateliers.includes(atelier) ? atelier : (flux.ateliers.find(a => !(opts && opts.estAssemblage && opts.estAssemblage(a))) || flux.ateliers[0]);
-      seen.set(O, { of: O, atelier: at, qteOF: oi ? oi.qte : ch ? ch.prevue : null, restante: oi ? oi.restante : null, stock: e ? e.qte : null, attendu: !!oi || !!ch, dernier: oi ? oi.dernier : "",
+      seen.set(O, { of: O, atelier: at, qteOF: oi ? oi.qte : ch ? ch.prevue : null, restante: oi ? oi.restante : null, attendu: !!oi || !!ch, dernier: oi ? oi.dernier : "",
         parent: ci ? ci.parent : "", attenduAtelier: ci ? attenduComposant(O, A).attendu : null, flux, propre: !!oi || !!(ch && ch.article === A) }); } };
     ((idx.chargeByArt && idx.chargeByArt.get(A)) || []).forEach(add);
     ((idx.ofByArt && idx.ofByArt.get(A)) || []).forEach(add);
     const ok = O => !idx.ofKnown || idx.ofByOF.has(O) || !!(idx.charge && idx.charge.has(O));     // OF « en cours » seulement
-    ((idx.encByArt && idx.encByArt.get(A)) || []).filter(ok).forEach(add);
     ((idx.lienByArt && idx.lienByArt.get(A)) || []).filter(ok).forEach(add);
     let list = [...seen.values()];
     if (opts && opts.composants === false) {
@@ -653,7 +738,7 @@
       });
       list.masques = n - list.length;
     }
-    return list.sort((a, b) => ((b.atelier === atelier) - (a.atelier === atelier)) || (b.attendu - a.attendu) || ((b.stock || 0) - (a.stock || 0)) || a.of.localeCompare(b.of));
+    return list.sort((a, b) => ((b.atelier === atelier) - (a.atelier === atelier)) || (b.attendu - a.attendu) || a.of.localeCompare(b.of));
   }
 
   function search(q, limit = 12) {
@@ -665,5 +750,5 @@
     return out;
   }
 
-  window.Ref = { transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  window.Ref = { detecter, sitesAnnonces, dateExtraction, siteOF, exclu, connu, grp, listeSites, sitesAtelier, estSite, SITE_PRINCIPAL, transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
 })();

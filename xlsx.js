@@ -210,7 +210,8 @@
         else feuilles.push({ nom: s.name, lignes: 0, retenue: false, motif: "colonnes différentes" });
       }
     });
-    return { headers, rows, src, feuilles };
+    const titre = ref.rows.slice(0, hi).map(r => r.join(" ")).join(" ").replace(/\s+/g, " ").trim();   // ex. « Borne de site du : SO1 au : SO1 »
+    return { headers, rows, src, feuilles, titre };
   }
 
   // ---------- écriture XLSX ----------
@@ -261,12 +262,13 @@
   // Plusieurs fichiers mis bout à bout : les colonnes des fichiers suivants sont recalées sur les en-têtes du premier
   async function readMany(files, opts) {
     files = [...files]; if (files.length === 1) { const r = await read(files[0], opts); r.fichiers = [{ nom: files[0].name, lignes: r.rows.length, retenu: true }]; return r; }
-    let headers = null; const rows = [], src = [], feuilles = [], fichiers = [];
+    let headers = null; const titres = [], rows = [], src = [], feuilles = [], fichiers = [];
     for (const f of files) {
       let r;
       try { r = await read(f, opts); } catch (e) { fichiers.push({ nom: f.name, lignes: 0, retenu: false, motif: e.message }); continue; }
       (r.feuilles || []).forEach(x => feuilles.push(Object.assign({}, x, { nom: f.name + (x.nom ? " · " + x.nom : "") })));
       if (!r.rows.length) { fichiers.push({ nom: f.name, lignes: 0, retenu: false, motif: "aucune ligne" }); continue; }
+      titres.push(r.titre || "");
       let colMap = null, manquantes = [];
       if (!headers) headers = r.headers;
       else {
@@ -279,7 +281,7 @@
       fichiers.push({ nom: f.name, lignes: r.rows.length, retenu: true, manquantes });
     }
     if (!headers) throw new Error("Aucune ligne lisible dans les fichiers choisis.");
-    return { headers, rows, src, feuilles, fichiers };
+    return { headers, rows, src, feuilles, fichiers, titre: titres.join(" ") };
   }
   window.XL = { read, readMany, build, download, parseCsv };
 })();
