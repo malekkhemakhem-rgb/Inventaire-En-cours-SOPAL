@@ -75,7 +75,7 @@
 
   // ---------- droits ----------
   const can = {
-    saisir: (ctx, at) => !!ctx.campagne && ctx.campagne.statut === "ouverte" && (ctx.user.role === "admin" || (["compteur", "responsable"].includes(ctx.user.role) && ctx.user.ateliers.includes(at))),
+    saisir: (ctx, at) => !!ctx.campagne && ctx.campagne.statut === "ouverte" && (["admin", "planification"].includes(ctx.user.role) || (["compteur", "responsable"].includes(ctx.user.role) && ctx.user.ateliers.includes(at))),
     justifier: (ctx, at) => !!ctx.campagne && ctx.campagne.statut === "ouverte" && (ctx.user.role === "admin" || (ctx.user.role === "responsable" && ctx.user.ateliers.includes(at))),
     rouvrir: ctx => ["admin", "planification"].includes(ctx.user.role),
     voirTout: ctx => ["admin", "planification"].includes(ctx.user.role),
@@ -88,7 +88,7 @@
     const u = ctx.user, c = ctx.campagne;
     document.body.classList.add("fond");
     const links = [];
-    if (u.role !== "planification") links.push(["inventaire", "inventaire.html", "Fiche d'inventaire"]);
+    links.push(["inventaire", "inventaire.html", "Fiche d'inventaire"]);
     links.push(["recoupement", "recoupement.html", "Recoupement"]);
     links.push(["suivi", "suivi.html", "Suivi"]);
     if (can.piloter(ctx)) links.push(["admin", "admin.html", "Administration"]);

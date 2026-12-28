@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v4.1.0 : guide de mise en service
+# Inventaire des encours SOPAL — v4.1.3 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -104,9 +104,11 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
   - Gamme : un fichier par site. Le site annoncé dans le fichier (« Borne de site du : SO1 au : SO1 ») est proposé ; un choix différent est refusé.
   - Importer depuis la ligne d'un site ne garde que les lignes de ce site.
 - **YITMMASTER** : A = article, B = désignation, C = site, S = type. « Post-consommation » : refusé sur ce site. « Immédiat » : à inventorier. Tout autre type (« Pas de gestion ») est traité comme à inventorier. Sur une ligne sans OF, le site est celui de l'atelier.
+- **OF dont l'article est « Post-consommation »** sur son site : il n'est ni attendu ni signalé « non compté » au recoupement.
 - **Article absent de YITMMASTER** : accepté s'il figure dans YListOFFerm pour ce site, mais sans désignation ni exclusion. L'export YITMMASTER doit donc couvrir tous les sites inventoriés.
 - **Unité** : YITMMASTER n'a pas de colonne unité ; la saisie propose UN, à changer si besoin (BA, KG, M pour la matière première). Une colonne unité ajoutée à l'état peut être associée avec le bouton « Importer ».
 - **Ateliers** : un numéro de centre (13, 16, 22…) existe sur plusieurs sites. Il ne vaut que pour les sites écrits dans Administration > Ateliers > Site(s) X3 (« SO1 » ou « SO1, SO2 » ; vide = tous). Pour les autres sites, l'import de YListOFFerm crée un atelier à part, par exemple « 13-DZ1 », « à compléter » et non concerné par l'inventaire tant que la case n'est pas cochée. Un code propre à un site (SGUSI, APASS…) désigne toujours le même atelier.
+- **À la saisie, chaque atelier reste sur son site** : la recherche d'articles et la liste des OF ne proposent que son site (« Site(s) X3 » de l'atelier). Un article ou un OF d'un autre site est refusé, avec les sites où l'article existe. Exception : un OF d'un autre site dont le parcours passe par l'atelier (ex. OF SO1 au centre SGUSI) y reste saisissable.
 - **Site sans gamme** : ses OF gardent le centre de charge de YListOFFerm.
 - **Anciens imports** : utilisés tant que le nouveau fichier correspondant n'est pas importé (l'ancienne gamme : pour SO1). Ensuite, le bouton « Les supprimer de la base » efface ceux qui ne servent plus.
 - **Stock encours X3** : supprimé, avec la comparaison physique / informatique du Suivi et l'alerte « manque saisie MAG » qui en dépendaient.
@@ -127,14 +129,13 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
 
 ## 3 quater. Saisie : liste des OF, composants, dépassements
 
-- **Liste déroulante de l'OF** : seuls les numéros d'OF sont affichés (ni quantité prévue, ni reste, ni flux).
+- **Liste déroulante de l'OF** : dans tous les ateliers, les OF en cours de l'article saisi, puis ceux de ses articles parents (rubrique « OF de l'article parent … »). Seul le numéro d'OF est affiché. Le site vient de la colonne G de YListOFFerm : un OF de parent d'un autre site n'est jamais proposé, et les sites ne sont jamais mélangés. Si un atelier travaille pour plusieurs sites, un bouton par site affiche une liste à la fois.
 - **Article parent** (article dont l'OF a des composants dans YListOFFerm) : dans tous les ateliers, le choix de l'OF ouvre automatiquement la fenêtre des composants (bouton « 🧩 Composants de l'OF » pour la rouvrir). Colonnes : Composant, Désignation, Qté présente dans l'atelier, Écart, Unité, Retirer. Aucune quantité de l'OF n'est affichée.
 - **Dépassement** : si la quantité saisie (cumul de toutes les fiches pour le même article et le même OF) dépasse la quantité prévue — qté consommée − qté réalisée pour l'article de l'OF, qté consommée − qté réalisée × lien pour un composant — « Dépassement de x % sur OF » s'affiche en rouge (dans la remarque de la ligne, ou dans la colonne Écart de la fenêtre des composants). Le détail des quantités n'est pas affiché et le commentaire n'est pas obligatoire ; la ligne s'enregistre normalement.
 - **Mes saisies précédentes** : affiche directement toutes les lignes saisies (toutes fiches confondues, les plus récentes en premier), avec poste, lot, emplacement, article, OF, quantité, remarque et commentaire ; un champ filtre la liste, et « Ouvrir la fiche » rouvre la fiche d'une ligne pour la modifier.
 - Le contrôle final des dépassements se fait sur la page **Recoupement**, sur le cumul de tous les ateliers.
 
-- Liste déroulante de l'OF : dans un atelier sans assemblage, seuls les OF dont l'article saisi est le produit sont proposés ; sont masqués les OF des produits finis dont il est composant et les OF attendus uniquement dans un atelier d'assemblage (13, 17…). Dans un atelier d'assemblage, tous restent proposés.
-- Liste déroulante de l'OF : flux et qté prévue de chaque OF ; une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) » ; un OF sans qté prévue porte « OF sans quantité prévue ».
+- Une saisie dans un atelier hors du flux de l'OF porte la remarque « OF attendu à l'atelier … (hors flux de l'atelier) » ; un OF sans qté prévue porte « OF sans quantité prévue restante ».
 - Sans gamme, les OF attendus restent ceux de YListOFFerm, avec l'ancien fonctionnement de Terminer saisie (OF manquants de l'atelier à justifier).
 
 ## 3 bis. Saisie par l'administrateur
@@ -145,6 +146,7 @@ L'administrateur peut saisir pour le compte de n'importe quel atelier : Fiche d'
 
 - **Sites X3 des ateliers** (Administration > Ateliers) : SO1 pour les ateliers 05 à 19 et Estampage, SG1 pour Sopal Gaz, AP1, SA1, SS1 et WN1 pour Aquaplast, Sana, Sgass et Winox. Ces sites sont proposés par défaut et doivent être vérifiés.
 - **Ateliers sans responsable** présents dans les OF attendus : 02, 10, 20, DZ1, S/T, S3, SANISTONE, SOPAL THYNA, TICAD, QUIVEM, CPNU, « SO1 A verifier ».
+- **Rôle planification** : consulte et saisit les fiches d'inventaire de tous les ateliers (les lignes gardent son nom comme auteur), et peut mettre une remarque au recoupement après avoir choisi un atelier. « Terminer saisie » reste au superviseur et à l'administrateur. Ce droit demande les règles Firebase de la v4.1.2 : sans elles, l'enregistrement est refusé.
 - **Compte planification** : compte de service à remplacer par des comptes nominatifs.
 - **Compteurs** : à créer au besoin (rôle « Compteur »), depuis Administration > Utilisateurs.
 

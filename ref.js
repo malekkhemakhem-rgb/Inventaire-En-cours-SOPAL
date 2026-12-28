@@ -233,8 +233,25 @@
   const excluOF = (C, O) => !!exclu(C, [siteOF(O)]);
   function connu(A, sites) {
     const S = (sites || []).filter(Boolean); if (!S.length) return idx.art.has(A);
-    return S.some(x => { const m = idx.artSite.get(x) || idx.artCommun; return (m ? m.has(A) : idx.art.has(A)) || !!(idx.artYL && idx.artYL.get(x) && idx.artYL.get(x).has(A)); });
+    return S.some(x => { const m = idx.artSite.get(x) || idx.artCommun; return (m ? m.has(A) : !idx.artSite.size && idx.art.has(A)) || !!(idx.artYL && idx.artYL.get(x) && idx.artYL.get(x).has(A)); });
   }
+  // sites où l'article existe (YITMMASTER)
+  const sitesArticle = A => [...(idx.artSite || new Map())].filter(([, m]) => m.has(A)).map(([S]) => S).sort();
+  // OF saisissable dans un atelier : OF de son site, ou OF d'un autre site dont le parcours passe par cet atelier (ex. SO1 en SGUSI)
+  function ofAdmis(O, atelier) {
+    const S = siteOF(O), sites = sitesAtelier(atelier); if (!S || !sites.length || sites.includes(S)) return true;
+    const fo = idx.fluxOf && idx.fluxOf.get(O);
+    return !!(fo && fo.ateliers.includes(atelier)) || ((idx.ofByOF && idx.ofByOF.get(O)) || []).some(x => x.atelier === atelier);
+  }
+  // article saisissable dans un atelier : connu sur son site, ou présent sur un OF admis dans l'atelier
+  function admis(A, atelier) {
+    const l = m => (m && m.get(A)) || [];
+    return connu(A, sitesAtelier(atelier)) || [...l(idx.ofByArt), ...l(idx.lienByArt)].some(O => siteOF(O) && ofAdmis(O, atelier));
+  }
+  function motifSite(A, atelier) {
+    const l = sitesArticle(A); return `Article absent du site ${sitesAtelier(atelier).join(", ")}` + (l.length ? ` (présent sur ${l.join(", ")})` : "");
+  }
+
   function buildIndex(types) {
     if (types.includes("exclus")) {
       idx.exclSite = new Map(); idx.exclCommun = null;
@@ -325,7 +342,7 @@
           return [c.length ? c : garde([...new Set((idx.ofByOF.get(O) || []).map(x => x.atelier))]), "article absent de la gamme de son site : centre de charge de l'OF"]; };
         idx.fluxArticle = fluxArticle;
         for (const [k, oi] of idx.ofKey) {
-          const i = k.indexOf("|"), A = k.slice(0, i), O = k.slice(i + 1); if (vus.has(O)) continue; vus.add(O);
+          const i = k.indexOf("|"), A = k.slice(0, i), O = k.slice(i + 1); if (excluOF(A, O)) continue; if (vus.has(O)) continue; vus.add(O);
           const p = prevueFlux(O, A, idx.charge && idx.charge.get(O)); if (!(p.q > 0)) continue;
           const [ats, origine] = fluxArticle(A, O, oi.atelier); add(O, A, p, ats, origine);
         }
@@ -457,12 +474,13 @@
     else {
       const art = idx.art.get(A), SO = !line.sansOF && siteOF(O), sites = SO ? [SO] : sitesAtelier(ctx.atelier), sur = sites.length ? " sur le site " + sites.join(", ") : "";
       if (!art) errors.article = "Code inconnu";                                     // RG01
-      else { res.designation = art.d; res.uniteStock = art.u; if (!connu(A, sites)) errors.article = "Code inconnu" + sur; }
+      else { res.designation = art.d; res.uniteStock = art.u; if (SO ? !connu(A, sites) : !admis(A, ctx.atelier)) errors.article = SO ? "Code inconnu" + sur : motifSite(A, ctx.atelier); }
       const motif = exclu(A, sites); if (motif) errors.article = `Article exclu${sur} : ${motif}`;      // RG02
     }
     if (!line.sansOF) {
       if (!O) errors.of = "OF obligatoire";
       else if (idx.ofKnown && !idx.ofKnown.has(O)) errors.of = "OF inexistant";
+      else if (!ofAdmis(O, ctx.atelier) && !(idx.ofHors && idx.ofHors.has(O))) errors.of = `OF du site ${siteOF(O)} : cet atelier est sur ${sitesAtelier(ctx.atelier).join(", ")}`;
       else if (A && !errors.article) {
         if (idx.ofHors && idx.ofHors.has(O)) alerts.push({ code: "HORS", msg: idx.ofHors.get(O) });
         const k = A + "|" + O;
@@ -706,49 +724,31 @@
     return { parent: ci.parent, besoin: ci.besoin, consommee: ci.consommee || 0, lien, realiseLien, mp,
       attendu, limite: limiteLigne(C, O, Math.max(0, attendu)) };
   }
-  // opts.composants === false (atelier sans assemblage) : seulement les OF de l'article lui-même,
-  // pas les OF des produits finis dont l'article est un composant
-  function ofsFor(article, atelier, opts) {
-    const A = norm(article), seen = new Map();
-    const add = O => { if (!seen.has(O)) { const oi = idx.ofKey && idx.ofKey.get(A + "|" + O);
-      const ci = idx.comp && idx.comp.get(O) && idx.comp.get(O).get(A), ch = idx.charge && idx.charge.get(O);
-      const fo = idx.fluxOf && idx.fluxOf.get(O), flux = fo && fo.article === A ? fo : null;
-      let at = oi ? oi.atelier : (((idx.ofByOF && idx.ofByOF.get(O)) || [])[0] || {}).atelier || "";
-      if (flux) at = flux.ateliers.includes(atelier) ? atelier : (flux.ateliers.find(a => !(opts && opts.estAssemblage && opts.estAssemblage(a))) || flux.ateliers[0]);
-      seen.set(O, { of: O, atelier: at, qteOF: oi ? oi.qte : ch ? ch.prevue : null, restante: oi ? oi.restante : null, attendu: !!oi || !!ch, dernier: oi ? oi.dernier : "",
-        parent: ci ? ci.parent : "", attenduAtelier: ci ? attenduComposant(O, A).attendu : null, flux, propre: !!oi || !!(ch && ch.article === A) }); } };
-    ((idx.chargeByArt && idx.chargeByArt.get(A)) || []).forEach(add);
-    ((idx.ofByArt && idx.ofByArt.get(A)) || []).forEach(add);
-    const ok = O => !idx.ofKnown || idx.ofByOF.has(O) || !!(idx.charge && idx.charge.has(O));     // OF « en cours » seulement
-    ((idx.lienByArt && idx.lienByArt.get(A)) || []).filter(ok).forEach(add);
-    let list = [...seen.values()];
-    if (opts && opts.composants === false) {
-      // atelier sans assemblage : OF dont l'article saisi est le produit de l'OF, et pas attendus seulement en assemblage
-      const estAss = opts.estAssemblage || (() => false);
-      const ofArticles = O => { const s = new Set(((idx.ofByOF && idx.ofByOF.get(O)) || []).map(x => x.article)); const c = idx.charge && idx.charge.get(O); if (c) s.add(c.article); return s; };
-      const ofAteliers = O => { const fo = idx.fluxOf && idx.fluxOf.get(O);
-        if (fo) return fo.ateliers;
-        return [...new Set(((idx.ofByOF && idx.ofByOF.get(O)) || []).map(x => x.atelier).filter(Boolean))]; };
-      const n = list.length;
-      list = list.filter(x => {
-        const arts = ofArticles(x.of);
-        if (arts.size ? !arts.has(A) : !!x.parent) return false;          // OF d'un produit fini dont l'article est composant
-        const ats = ofAteliers(x.of);
-        return !(ats.length && ats.every(estAss));                       // OF attendu seulement dans un atelier d'assemblage
-      });
-      list.masques = n - list.length;
-    }
-    return list.sort((a, b) => ((b.atelier === atelier) - (a.atelier === atelier)) || (b.attendu - a.attendu) || a.of.localeCompare(b.of));
+  // OF proposés à la saisie d'un article, pour un site à la fois (colonne G de YListOFFerm) : ses propres OF, puis ceux de ses articles parents.
+  // Renvoie [{ site, ofs: [{ of, parent }] }], le site de l'atelier en premier ; parent = "" pour un OF de l'article lui-même.
+  function ofsParSite(article, atelier) {
+    const A = norm(article), sites = sitesAtelier(atelier), par = new Map(), vus = new Set();
+    const add = (O, parent) => {
+      if (vus.has(O) || !idx.ofByOF || !idx.ofByOF.has(O)) return;                       // OF « en cours » seulement
+      const S = siteOF(O);
+      // un OF de parent vient toujours du site de l'atelier ; un OF de l'article peut venir d'un autre site si son parcours passe par l'atelier
+      if (sites.length && S && !sites.includes(S) && (parent || !ofAdmis(O, atelier))) return;
+      vus.add(O); if (!par.has(S)) par.set(S, []); par.get(S).push({ of: O, parent });
+    };
+    ((idx.ofByArt && idx.ofByArt.get(A)) || []).forEach(O => add(O, ""));
+    ((idx.lienByArt && idx.lienByArt.get(A)) || []).forEach(O => { const c = idx.comp && idx.comp.get(O) && idx.comp.get(O).get(A); if (c) add(O, c.parent); });
+    const rang = S => { const n = sites.indexOf(S); return n >= 0 ? n : S === SITE_PRINCIPAL ? 50 : 99; };
+    return [...par].map(([site, ofs]) => ({ site, ofs: ofs.sort((a, b) => a.parent.localeCompare(b.parent) || a.of.localeCompare(b.of)) })).sort((a, b) => rang(a.site) - rang(b.site) || a.site.localeCompare(b.site));
   }
 
-  function search(q, limit = 12) {
+  function search(q, limit = 12, atelier) {
     q = norm(q); if (q.length < 2) return [];
     const words = q.split(/\s+/), out = [];
     for (const [c, v] of idx.art) {
-      if (c.startsWith(q) || words.every(w => v.d.toUpperCase().includes(w) || c.includes(w))) { out.push({ code: c, d: v.d }); if (out.length >= limit) break; }
+      if ((c.startsWith(q) || words.every(w => v.d.toUpperCase().includes(w) || c.includes(w))) && (!atelier || admis(c, atelier))) { out.push({ code: c, d: v.d }); if (out.length >= limit) break; }
     }
     return out;
   }
 
-  window.Ref = { detecter, sitesAnnonces, dateExtraction, siteOF, exclu, connu, grp, listeSites, sitesAtelier, estSite, SITE_PRINCIPAL, transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsFor, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  window.Ref = { ofAdmis, admis, motifSite, detecter, sitesAnnonces, dateExtraction, siteOF, exclu, connu, grp, listeSites, sitesAtelier, estSite, SITE_PRINCIPAL, transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsParSite, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
 })();

@@ -36,8 +36,8 @@
     $("#nat-autre").value = fiche.autre || "";
   } else $("#annee").value = (C.dateInventaire || "").slice(0, 4) || String(new Date().getFullYear());
 
-  // Administrateur : saisit pour le compte de n'importe quel atelier ; le responsable d'inventaire est modifiable
-  const pourCompte = ctx.user.role === "admin";
+  // Administrateur et planification : saisissent pour le compte de n'importe quel atelier ; le responsable d'inventaire est modifiable
+  const pourCompte = App.can.voirTout(ctx);
   let respAtelier = {};
   if (pourCompte) {
     $("#responsable").readOnly = false; $("#responsable").placeholder = "Nom du responsable d'inventaire";
@@ -426,7 +426,7 @@
     closeDD();
     if (!items.length && !head) return;
     const rect = r.inp[k].getBoundingClientRect();
-    const el = h(`<div class="dd" style="left:${rect.left}px;top:${rect.bottom + 2}px">${head ? `<div class="dd-h">${head}</div>` : ""}${items.slice(0, 80).map((x, n) => `<div data-i="${n}" class="dd-i">${x.html}</div>`).join("")}</div>`);
+    const el = h(`<div class="dd" style="left:${rect.left}px;top:${rect.bottom + 2}px">${head ? `<div class="dd-h">${head}</div>` : ""}${items.slice(0, 300).map((x, n) => `${x.grp ? `<div class="dd-g">${esc(x.grp)}</div>` : ""}<div data-i="${n}" class="dd-i">${x.html}</div>`).join("")}${items.length > 300 ? `<div class="dd-g">… ${items.length - 300} autres : tapez une partie du numéro</div>` : ""}</div>`);
     document.body.appendChild(el);
     dd = { el, items, i: items.length ? i0 : -1, r, k };
     hiDD();
@@ -441,21 +441,26 @@
   function openArticleSug(r) {
     const q = r.inp.article.value.trim();
     if (q.length < 2 || Ref.idx.art.has(q.toUpperCase())) { if (dd && dd.r === r && dd.k === "article") closeDD(); return; }
-    openDD(r, "article", Ref.search(q).map(x => ({ v: x.code, html: `<b>${esc(x.code)}</b> — ${esc(x.d)}` })), "", -1);
+    openDD(r, "article", Ref.search(q, 12, AT).map(x => ({ v: x.code, html: `<b>${esc(x.code)}</b> — ${esc(x.d)}` })), "", -1);
   }
   // Liste des OF en cours pour l'article saisi (OF attendus, liens article / OF)
   function openOfList(r, filtre) {
     if (r.sansOF || !editable()) return;
     const A = r.inp.article.value.trim().toUpperCase();
     if (!A || !Ref.idx.art.has(A)) { if (dd && dd.r === r && dd.k === "of") closeDD(); return; }
-    const all = Ref.ofsFor(A, AT, { composants: !AT || App.isAssemblage(ctx, AT), estAssemblage: at => App.isAssemblage(ctx, at) }), f = (filtre || "").trim().toUpperCase();
-    const masques = all.masques ? ` <span class="muted">· ${all.masques} OF masqué(s) : OF de produit fini ou attendus en assemblage</span>` : "";
-    const list = f && !all.some(x => x.of === f) ? all.filter(x => x.of.includes(f)) : all;
-    const head = all.length ? `${all.length} OF en cours pour <b>${esc(A)}</b>` + (f && list.length < all.length ? ` · ${list.length} correspondant(s)` : "")
-      : `Aucun OF en cours connu pour <b>${esc(A)}</b> : utilisez « Composants sans OF ».`;
-    const headM = head + masques;
+    if (AT && !Ref.admis(A, AT)) return openDD(r, "of", [], esc(Ref.motifSite(A, AT)), -1);
+    const groupes = Ref.ofsParSite(A, AT), f = (filtre || "").trim().toUpperCase();
+    // un seul site à la fois : celui de l'OF tapé, sinon celui choisi, sinon celui de l'atelier
+    const g = (f && groupes.find(x => x.ofs.some(o => o.of === f))) || groupes.find(x => x.site === r.ofSite) || groupes[0];
+    if (!g) return openDD(r, "of", [], `Aucun OF en cours pour <b>${esc(A)}</b>${AT && Ref.sitesAtelier(AT).length ? " sur le site " + esc(Ref.sitesAtelier(AT).join(", ")) : ""} : utilisez « Composants sans OF ».`, -1);
+    r.ofSite = g.site;
+    const all = g.ofs, list = f && !all.some(x => x.of === f) ? all.filter(x => x.of.includes(f)) : all;
+    const head = groupes.length > 1 ? `<div class="dd-s">${groupes.map(x => `<button type="button" data-site="${esc(x.site)}" class="${x === g ? "on" : ""}">Site ${esc(x.site || "?")} (${x.ofs.length})</button>`).join("")}</div>` : `Site <b>${esc(g.site || "?")}</b> · ${all.length} OF en cours` + (f && list.length < all.length ? ` · ${list.length} correspondant(s)` : "");
+    let av = null;
+    const items = list.map(x => { const grp = x.parent === av ? "" : x.parent ? `OF de l'article parent ${x.parent}` : `OF de l'article ${A}`; av = x.parent; return { v: x.of, grp, html: `<b>${esc(x.of)}</b>` }; });
     const exact = list.findIndex(x => x.of === f);
-    openDD(r, "of", list.map(x => ({ v: x.of, html: `<b>${esc(x.of)}</b>` })), headM, exact >= 0 ? exact : (f ? -1 : 0));
+    openDD(r, "of", items, head, exact >= 0 ? exact : (f ? -1 : 0));
+    $$("[data-site]", dd.el).forEach(b => b.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); r.ofSite = b.dataset.site; openOfList(r, ""); });
   }
   window.addEventListener("scroll", ev => { if (!dd || !dd.el.contains(ev.target)) closeDD(); }, true);
 
@@ -620,7 +625,7 @@
     if (Ref.idx.flux) {
       if (!AT) { toast("Choisissez d'abord l'atelier.", "warn"); return; }
       if (!isClosed(AT)) {
-        if (!App.can.justifier(ctx, AT)) { location.href = "recoupement.html?atelier=" + encodeURIComponent(AT); return; }
+        if (!App.can.justifier(ctx, AT)) { if (editable()) await $("#save-button").onclick(); location.href = "recoupement.html?atelier=" + encodeURIComponent(AT); return; }
         if (!confirm(`Terminer la saisie de l'atelier ${ctx.atelierLabel(AT)} ?\n\nL'atelier sera clôturé (fiches en lecture seule) et la page de recoupement s'ouvrira. La fiche restera consultable.`)) return;
         if (editable()) await $("#save-button").onclick();
         const cl = clotures[K(AT)], v = Object.assign({}, cl || {}, { statut: "cloture", date: nowIso(), par: ctx.user.uid, parNom: ctx.user.nom });
