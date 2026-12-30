@@ -218,6 +218,12 @@
     }
   }
   const sitesAtelier = code => ateliersSites.get(code) || [];
+  // Exception d'exclusion : un article Post-consommation dont le code commence par « prefixe » n'est exclu que dans l'atelier
+  // indiqué (13 – Assemblage 1) ; il reste à inventorier dans tous les autres. Le type lu dans YITMMASTER n'est pas modifié.
+  const EXCEPTIONS_EXCLUSION = [{ prefixe: "17", ateliers: ["13"] }];
+  const exception = A => EXCEPTIONS_EXCLUSION.find(e => A.startsWith(e.prefixe)) || null;
+  const atelierVise = (e, at) => e.ateliers.includes(at);
+  let atelierFiche = "";                             // atelier de la fiche ouverte (dernier contrôle de saisie)
   // Atelier d'un centre de charge pour un site. Un N° (13, 03…) existe sur plusieurs sites : il ne vaut que pour les sites de l'atelier ;
   // un code propre à un site (SGUSI, APASS…) désigne le même atelier quel que soit le site de l'OF.
   function grp(c, site) {
@@ -229,12 +235,27 @@
   // ---------- règles par site ----------
   const siteOF = O => (idx.siteOF && idx.siteOF.get(O)) || "";
   // motif d'exclusion d'un article ("" : à inventorier). Plusieurs sites possibles (atelier multi-sites) : exclu seulement s'il l'est partout
-  function exclu(A, sites) {
+  function motifSource(A, sites) {
     if (!idx.exclSite) return "";
     const S = (sites || []).filter(Boolean), l = S.length ? S.map(x => idx.exclSite.get(x) || idx.exclCommun) : idx.exclSite.size ? [...idx.exclSite.values()] : [idx.exclCommun];
     return l.length && l.every(m => m && m.has(A)) ? l[0].get(A) : "";
   }
-  const excluOF = (C, O) => !!exclu(C, [siteOF(O)]);
+  // motif d'exclusion dans un atelier : celui du référentiel, sauf exception (code en 17 : exclu dans l'atelier 13 seulement)
+  function exclu(A, sites, atelier) {
+    const m = motifSource(A, sites), e = m && exception(A), at = atelier === undefined ? atelierFiche : atelier;
+    return e && !atelierVise(e, at) ? "" : m;
+  }
+  // article Post-consommation relevant de l'exception, sur le site de l'OF
+  const exceptionOF = (A, O) => { const e = exception(A); return e && motifSource(A, [siteOF(O)]) ? e : null; };
+  // ateliers du flux d'un OF où l'article (ou le composant) A est à inventorier
+  const ateliersPour = (A, O, ats) => { const e = exceptionOF(A, O); return e ? ats.filter(a => !atelierVise(e, a)) : ats; };
+  // exclu pour tout l'OF : exclu sur son site et, pour un article de l'exception, OF qui ne passe que par l'atelier 13
+  function excluOF(C, O) {
+    if (!motifSource(C, [siteOF(O)])) return false; if (!exceptionOF(C, O)) return true;
+    if (!idx.fluxArticle) return false;
+    const o = ((idx.ofByOF && idx.ofByOF.get(O)) || [])[0]; if (!o) return false;
+    const ats = idx.fluxArticle(o.article, O, o.atelier)[0]; return !ats.length || !ateliersPour(C, O, ats).length;
+  }
   function connu(A, sites) {
     const S = (sites || []).filter(Boolean); if (!S.length) return idx.art.has(A);
     return S.some(x => { const m = idx.artSite.get(x) || idx.artCommun; return (m ? m.has(A) : !idx.artSite.size && idx.art.has(A)) || !!(idx.artYL && idx.artYL.get(x) && idx.artYL.get(x).has(A)); });
@@ -306,7 +327,7 @@
       // Flux de fabrication d'un ARTICLE (gamme GAMMEFAB) : ateliers traversés, dans l'ordre des opérations de la gamme.
       // OF à recouper : OF en cours de YListOFFerm dont la qté prévue (qté consommée ramenée en pièces − qté réalisée) est > 0.
       // Article absent de la gamme : centre de charge de l'OF (YListOFFerm).
-      idx.fluxOf = null; idx.flux = null; idx.fluxByAtelier = null; idx.gammeFlux = null;
+      idx.fluxArticle = null; idx.fluxOf = null; idx.flux = null; idx.fluxByAtelier = null; idx.gammeFlux = null;
       if (data.gamme) {
         const today = new Date(); today.setHours(0, 0, 0, 0);
         idx.gammeFlux = new Map();                     // site -> article -> ateliers
@@ -340,10 +361,12 @@
         // les ateliers non concernés par l'inventaire sont retirés du flux (ils ne sont ni attendus ni bloquants)
         const garde = ats => ats.filter(a => a && (!concernes || concernes.has(a)));
         idx.ateliersNonConcernes = concernes ? [...new Set([...idx.gammeFlux.values()].flatMap(G => [...G.values()].flat()))].filter(a => !concernes.has(a)) : [];
-        const fluxArticle = (A, O, centre) => { const G = idx.gammeFlux.get(siteOF(O)), g = G && G.get(A);
+        const fluxBrut = (A, O, centre) => { const G = idx.gammeFlux.get(siteOF(O)), g = G && G.get(A);
           if (g && g.length) return [garde(g), "gamme de l'article"];
           const c = garde([centre]);                                       // article absent de la gamme de son site
           return [c.length ? c : garde([...new Set((idx.ofByOF.get(O) || []).map(x => x.atelier))]), "article absent de la gamme de son site : centre de charge de l'OF"]; };
+        // article de l'exception : l'atelier où il est exclu n'est ni attendu ni bloquant
+        const fluxArticle = (A, O, centre) => { const [ats, origine] = fluxBrut(A, O, centre); return [ateliersPour(A, O, ats), origine]; };
         idx.fluxArticle = fluxArticle;
         for (const [k, oi] of idx.ofKey) {
           const i = k.indexOf("|"), A = k.slice(0, i), O = k.slice(i + 1); if (excluOF(A, O)) continue; if (vus.has(O)) continue; vus.add(O);
@@ -470,7 +493,7 @@
   function fmt(n) { return (Math.round(n * 1000) / 1000).toLocaleString("fr-FR"); }
   function check(line, ctx) {
     const errors = {}, alerts = [];
-    const A = norm(line.article), O = norm(line.of);
+    const A = norm(line.article), O = norm(line.of); atelierFiche = ctx.atelier || "";
     const res = { errors, alerts, designation: "", uniteStock: "" };
     if (!String(line.lot ?? "").trim()) errors.lot = "Lot obligatoire";
     if (!String(line.emplacement ?? "").trim()) errors.emplacement = "Emplacement obligatoire";
@@ -480,7 +503,7 @@
       const art = idx.art.get(A), SO = !line.sansOF && siteOF(O), sites = SO ? [SO] : sitesAtelier(ctx.atelier), sur = sites.length ? " sur le site " + sites.join(", ") : "";
       if (!art) errors.article = "Code inconnu";                                     // RG01
       else { res.designation = art.d; res.uniteStock = art.u; if (SO ? !connu(A, sites) : !admis(A, ctx.atelier)) errors.article = SO ? "Code inconnu" + sur : motifSite(A, ctx.atelier); }
-      const motif = exclu(A, sites); if (motif) errors.article = `Article exclu${sur} : ${motif}`;      // RG02
+      const motif = exclu(A, sites, ctx.atelier || ""); if (motif) errors.article = `Article exclu${sur} : ${motif}`;      // RG02
     }
     if (!line.sansOF) {
       if (!O) errors.of = "OF obligatoire";
@@ -662,6 +685,7 @@
     const parAt = (ats, x) => { const q = new Map((x ? x.parAtelier : []).map(p => [p.atelier, p.qte]));
       return [...ats.map(a => ({ atelier: a, qte: q.get(a) || 0, horsFlux: false })), ...[...q].filter(([a]) => !ats.includes(a)).map(([a, v]) => ({ atelier: a, qte: v, horsFlux: true }))]; };
     const ajoute = (O, pfA, key, ats, x, type) => { const A = x ? x.article : pfA, pf = A === pfA;
+      if (!pf) { const l = ateliersPour(A, O, ats); if (l.length) ats = l; }
       const r = { id: pf ? O : O + "|" + A, of: O, site: siteOF(O), article: A, pf, key, ateliers: ats, type, total: x ? x.qte : 0, prevue: x ? x.prevue : null, parAtelier: parAt(ats, x), det: x ? x.det : [] };
       r.pct = pctEcart(r.total, r.prevue); r.remarque = type === "dep" ? msgDep(r.pct) : type === "moins" ? msgMoins(r.pct) : type === "nc" ? "OF non compté – À vérifier !" : "Compté";
       detail.push(r); if (type !== "compte") rows.push(r); return r; };
@@ -696,18 +720,19 @@
       if (!ats.length) ats = [...new Set([...m.values()].flatMap(g => [...g.parAt.keys()]))];
       const fini = ats.every(estTermine), key = ats.join(" → "), artMP = ofMP(O), ofVu = m.size > 0;
       const ajoute = (C, prevue, realisee, reste, formule, mp, reunis) => {
+        const atsL = C && ateliersPour(C, O, ats).length ? ateliersPour(C, O, ats) : ats;
         const g = m.get(C || A), ma = g ? g.parAt : new Map(), total = r6([...ma.values()].reduce((s, x) => s + x, 0)), limite = limiteLigne(C || A, O, reste), vu = ma.size > 0;
         const statut = vu && total > limite + 1e-6 ? "Dépassement" : vu && total > reste + 1e-6 ? "Dans la tolérance" : vu && Math.abs(total - reste) <= 1e-6 ? "Conforme"
           : !fini ? (vu ? "Saisie en cours" : "Non saisi") : vu ? "Écart (en moins)" : reste <= 0 ? "Rien à compter" : ofVu || C ? "Non saisi" : "Non compté";
-        out.push({ of: O, site: siteOF(O), article: A, composants: C ? [C] : reunis, key, ateliers: ats, prevue: r6(prevue), realisee: r6(realisee), reste: r6(reste), formule, mp, tol: tolere(C || A, O) ? MP.tolerance : 0, det: g ? g.det : [], pct: vu ? pctEcart(total, reste) : null, total, vu, fini, ecart: vu || statut === "Non compté" ? r6(total - reste) : null, statut,
-          parAtelier: [...ats.map(a => ({ atelier: a, qte: ma.has(a) ? r6(ma.get(a)) : null, horsFlux: false })), ...[...ma].filter(([a]) => !ats.includes(a)).map(([a, q]) => ({ atelier: a, qte: r6(q), horsFlux: true }))] });
+        out.push({ of: O, site: siteOF(O), article: A, composants: C ? [C] : reunis, key, ateliers: atsL, prevue: r6(prevue), realisee: r6(realisee), reste: r6(reste), formule, mp, tol: tolere(C || A, O) ? MP.tolerance : 0, det: g ? g.det : [], pct: vu ? pctEcart(total, reste) : null, total, vu, fini, ecart: vu || statut === "Non compté" ? r6(total - reste) : null, statut,
+          parAtelier: [...atsL.map(a => ({ atelier: a, qte: ma.has(a) ? r6(ma.get(a)) : null, horsFlux: false })), ...[...ma].filter(([a]) => !atsL.includes(a)).map(([a, q]) => ({ atelier: a, qte: r6(q), horsFlux: true }))] });
       };
       const p = prevueFlux(O, A), eg = (x, y) => Math.abs(x - y) <= 1e-6, reunis = [], seuls = [], T = transforme(O);
       for (const C of (idx.comp.get(O) || new Map()).keys()) {
         if (C === A || excluOF(C, O)) continue;
         if (C === T) { reunis.push(C); continue; }     // même article avant transformation : cumulé avec l'article de l'OF
         const c = attenduComposant(O, C), pv = c.mp ? oi.qte || 0 : c.besoin || 0, meme = c.mp === artMP && eg(pv, oi.qte || 0) && eg(Math.max(0, c.attendu), p.q);
-        if (meme && !m.has(C)) reunis.push(C); else seuls.push([C, c, meme]);
+        if (meme && !m.has(C) && !exceptionOF(C, O)) reunis.push(C); else seuls.push([C, c, meme]);
       }
       // l'article n'a pas de ligne à lui si seul un composant de mêmes quantités a été saisi
       if (m.has(A) || !seuls.some(x => x[2])) ajoute("", oi.qte || 0, oi.realise || 0, p.q, p.source, artMP || (!!T && estMP(T)), reunis.sort());
