@@ -16,48 +16,68 @@
   table.t.rec.r2 thead th { position: sticky; top: 0; z-index: 1; } table.t.rec.r2 .av { color: var(--muted); } table.t.rec.r2 .chip { margin: 1px 0; white-space: normal; }
   table.t.rec.r2 .dif { font-weight: bold; } table.t.rec.r2 .dif.p { color: #b42318; } table.t.rec.r2 .dif.m { color: #8a5300; } table.t.rec.r2 .gr { border-left: 2px solid #c5cfdb; }
   table.t.rec.r2 .moins2 { color: #8a5300; } table.t.rec.r2 .plus2 { color: #1a7f37; }
+  table.t.rec.large { min-width: 1500px; } table.t.rec.comp { min-width: 2150px; } table.t.rec.r2 th.c { text-align: center; } table.t.rec.large td:first-child { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 190px; } table.t.rec.large thead th:first-child { left: 0; z-index: 3; }
+  table.t.rec.comp thead tr:nth-child(2) th { top: 36px; } table.t.rec.comp thead tr:first-child th[colspan] { height: 36px; padding: 0 8px; box-sizing: border-box; }
+  table.t.rec.r2 .rqs { min-width: 260px; } table.t.rec.r2 .rqs div + div { margin-top: 5px; padding-top: 5px; border-top: 1px dashed var(--line); } .sans-pmp .vp { display: none; }
+  .r2-val { text-align: center; margin-top: 10px; } .r2-val b { font-variant-numeric: tabular-nums; }
   .r2-kpis button { font: inherit; border: 1px solid transparent; background: #fff; cursor: pointer; text-align: center; } .r2-kpis button.on { border-color: var(--navy); background: #eef4fb; } .r2-kpis button:focus-visible { outline: 2px solid #0b5ed7; }
 </style>
-<script src="config.js?v=4.3.0"></script>
-<script src="store.js?v=4.3.0"></script>
-<script src="common.js?v=4.3.0"></script>
-<script src="ref.js?v=4.3.0"></script>
-<script src="xls.js?v=4.3.0"></script>
-<script src="xlsx.js?v=4.3.0"></script>
+<script src="config.js?v=4.4.0"></script>
+<script src="store.js?v=4.4.0"></script>
+<script src="common.js?v=4.4.0"></script>
+<script src="ref.js?v=4.4.0"></script>
+<script src="xls.js?v=4.4.0"></script>
+<script src="xlsx.js?v=4.4.0"></script>
 </head>
 <body>
 <div class="suivi">
   <h2>Deuxième recoupement et comparaison</h2>
   <div id="msg"></div>
   <div class="tabs r2-tabs" id="tabs" role="tablist">
-    <button data-t="import" class="on">1. Fichiers et calcul</button><button data-t="recoup" disabled>2. Deuxième recoupement</button><button data-t="comp" disabled>3. Comparaison</button><button data-t="ano" disabled>4. Anomalies</button>
+    <button data-t="import" class="on">1. Fichiers et calcul</button><button data-t="premier" disabled>2. Premier recoupement</button><button data-t="recoup" disabled>3. Deuxième recoupement</button><button data-t="comp" disabled>4. Comparaison</button><button data-t="sans" disabled>5. Composants sans OF</button><button data-t="ano" disabled>6. Anomalies</button>
   </div>
 
   <div data-p="import">
     <div class="box">
-      <p style="margin-top:0">Ajoutez <b>YListOFFerm</b> et <b>un encours de charge par site</b>. Les fichiers sont lus dans ce navigateur seulement : cette page n'écrit rien dans Firebase et ne modifie ni les saisies, ni les référentiels, ni le premier recoupement.</p>
+      <p style="margin-top:0">Ajoutez <b>YListOFFerm</b> et <b>un encours de charge par site</b>. Ajoutez aussi le <b>fichier des prix (PMP)</b> pour valoriser les écarts. Les fichiers sont lus dans ce navigateur seulement : cette page n'écrit rien dans Firebase et ne modifie ni les saisies, ni les référentiels, ni le premier recoupement.</p>
       <label class="r2-zone" id="zone"><span id="zone-txt">Chargement de la page… Le choix des fichiers sera possible dans un instant.</span><input type="file" id="files" disabled autocomplete="off" multiple accept=".xlsx,.xls,.csv,.txt"></label>
       <div id="liste" style="margin-top:12px"></div>
       <div id="manque"></div>
-      <div class="r2-actions"><button class="b primary" id="go" disabled>▶️ Lancer le deuxième calcul</button><button class="b hidden" id="xl1">📥 Télécharger l'Excel consolidé</button><span class="muted" id="raison"></span><span class="muted" id="etat" aria-live="polite"></span></div>
+      <div class="r2-actions"><button class="b primary" id="go" disabled>▶️ Lancer le deuxième calcul</button><button class="b hidden" id="xl0">📥 Télécharger l'Excel consolidé</button><span class="muted" id="raison"></span><span class="muted" id="etat" aria-live="polite"></span></div>
     </div>
     <div class="box hidden" id="synthese" style="margin-top:12px"></div>
   </div>
 
+  <div data-p="premier" class="hidden"><div class="box">
+    <div class="tools"><span class="left muted">Résultat du premier recoupement, en lecture seule.</span><button class="b" id="xl1">📥 Télécharger Excel</button></div>
+    <div class="kpis r2-kpis" id="k1"></div><div class="r2-val" id="v1"></div>
+    <div class="rec-filtres" style="margin-top:12px"><input id="q1" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s1" aria-label="Site"></select><select id="f1" aria-label="Atelier"></select><span class="muted fin" id="n1"></span></div>
+    <div class="rec-wrap"><table class="t rec r2 large"><thead><tr><th>Article</th><th>OF et site</th><th>Flux (gamme)</th><th class="n">Qté prévue</th><th class="n">Total saisi</th><th class="n">Écart</th><th class="n vp">Valeur de l'écart</th><th>Saisie par atelier</th><th>Résultat</th><th>Remarques des superviseurs</th></tr></thead><tbody id="tb1"></tbody></table></div>
+    <div id="p1" style="text-align:center;margin-top:8px"></div>
+  </div></div>
+
   <div data-p="recoup" class="hidden"><div class="box">
-    <div class="kpis r2-kpis" id="k2"></div>
-    <div class="rec-filtres" style="margin-top:12px"><input id="q2" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s2" aria-label="Site"></select><select id="f2" aria-label="Atelier du flux"></select><span class="muted fin" id="n2"></span></div>
-    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th>Article</th><th>Flux (encours de charge)</th><th>OF</th><th class="n">Qté prévue</th><th class="n">Total saisi</th><th class="n">Écart</th><th>Saisie par atelier</th><th>Résultat</th></tr></thead><tbody id="tb2"></tbody></table></div>
+    <div class="tools"><span class="left muted">Cliquez sur une carte pour filtrer. Les remarques du premier recoupement sont en lecture seule.</span><button class="b" id="xl2">📥 Télécharger Excel</button></div>
+    <div class="kpis r2-kpis" id="k2"></div><div class="r2-val" id="v2"></div>
+    <div class="rec-filtres" style="margin-top:12px"><input id="q2" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s2" aria-label="Site"></select><select id="f2" aria-label="Atelier"></select><span class="muted fin" id="n2"></span></div>
+    <div class="rec-wrap"><table class="t rec r2 large"><thead><tr><th>Article</th><th>OF et site</th><th>Flux (encours de charge)</th><th class="n">Qté prévue</th><th class="n">Total saisi</th><th class="n">Écart</th><th class="n vp">Valeur de l'écart</th><th>Saisie par atelier</th><th>Résultat</th><th>Remarques des superviseurs</th></tr></thead><tbody id="tb2"></tbody></table></div>
     <div id="p2" style="text-align:center;margin-top:8px"></div>
   </div></div>
 
   <div data-p="comp" class="hidden"><div class="box">
-    <div class="tools"><span class="left muted">Cliquez sur une carte pour filtrer. Une ligne peut avoir plusieurs différences.</span><button class="b" id="xl3">📥 Télécharger l'Excel consolidé</button></div>
-    <div class="kpis r2-kpis" id="k3"></div>
-    <div class="rec-filtres" style="margin-top:12px"><input id="q3" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s3" aria-label="Site"></select><select id="r3" aria-label="Résultat du deuxième recoupement"></select><span class="muted fin" id="n3"></span></div>
-    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th rowspan="2">Article</th><th rowspan="2">OF et site</th><th rowspan="2">Flux</th><th colspan="3" class="gr" style="text-align:center">Quantité prévue</th><th colspan="3" class="gr" style="text-align:center">Écart (saisi − prévu)</th><th rowspan="2" class="gr">Résultat</th><th rowspan="2">Différences</th></tr>
-      <tr><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th></tr></thead><tbody id="tb3"></tbody></table></div>
+    <div class="tools"><span class="left muted">Cliquez sur une carte pour filtrer. Une ligne peut avoir plusieurs différences. Les remarques sont en lecture seule.</span><button class="b" id="xl3">📥 Télécharger Excel</button></div>
+    <div class="kpis r2-kpis" id="k3"></div><div class="r2-val" id="v3"></div>
+    <div class="rec-filtres" style="margin-top:12px"><input id="q3" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s3" aria-label="Site"></select><select id="f3" aria-label="Atelier"></select><select id="r3" aria-label="Résultat du deuxième recoupement"></select><span class="muted fin" id="n3"></span></div>
+    <div class="rec-wrap"><table class="t rec r2 large comp"><thead><tr><th rowspan="2">Article</th><th rowspan="2">OF et site</th><th rowspan="2" class="gr">Flux 1er recoupement</th><th rowspan="2">Flux 2e recoupement</th><th colspan="3" class="gr c">Quantité prévue</th><th colspan="3" class="gr c">Écart (saisi − prévu)</th><th colspan="3" class="gr c vp">Valeur de l'écart (écart × PMP)</th><th rowspan="2" class="gr">Résultat</th><th rowspan="2">Différences</th><th rowspan="2">Remarques des superviseurs</th></tr>
+      <tr><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th><th class="n gr vp">1er</th><th class="n vp">2e</th><th class="n vp">Diff.</th></tr></thead><tbody id="tb3"></tbody></table></div>
     <div id="p3" style="text-align:center;margin-top:8px"></div>
+  </div></div>
+
+  <div data-p="sans" class="hidden"><div class="box">
+    <p class="muted" style="margin-top:0">Pour chaque composant saisi sans OF, les OF en cours du même article qui n'ont pas été comptés. Ces OF figurent dans le deuxième recoupement. La quantité n'est affectée à aucun OF : c'est à vous de confirmer le rapprochement.</p>
+    <div class="rec-filtres"><input id="q5" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="t5" aria-label="Rapprochement"></select><span class="muted fin" id="n5"></span></div>
+    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th>Article</th><th class="n">Qté saisie sans OF</th><th class="n vp">Valeur</th><th>Saisie par atelier</th><th>OF non comptés du même article</th><th class="n">Qté prévue de ces OF</th><th class="n">Reste à justifier</th><th>Rapprochement</th></tr></thead><tbody id="tb5"></tbody></table></div>
+    <div id="p5" style="text-align:center;margin-top:8px"></div>
   </div></div>
 
   <div data-p="ano" class="hidden"><div class="box">
@@ -67,6 +87,6 @@
   </div></div>
 </div>
 <script>["dragover", "drop"].forEach(x => window.addEventListener(x, e => e.preventDefault()));</script>
-<script src="recoupement2.js?v=4.3.1"></script>
+<script src="recoupement2.js?v=4.4.0"></script>
 </body>
 </html>

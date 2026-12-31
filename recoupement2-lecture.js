@@ -97,7 +97,11 @@ function ligneEntetes(rows) {
 function reconnaitre(headers, titre) {
   const H = headers.map(h => Ref.fold(h).replace(/\s+/g, " ")), a = t => H.some(h => h.includes(t));
   const type = a("flag suivi") && a("centre de charge") ? "ofencours" : a("ordre") && (a("n°op") || a("n° op") || a("operation")) && (a("qterest") || a("qte rest") || a("reste")) ? "charge" : "";
-  if (!type) throw new Error("fichier non reconnu : ni YListOFFerm (colonnes Flag Suivi, Centre de charge) ni encours de charge (N° Ordre, N°Op, QtéRest)");
+  if (!type) {                                            // prix : colonnes Site, Article et PMP (la dernière colonne PMP s'il y en a plusieurs)
+    const c = H.reduce((k, h, i) => /^pmp/.test(h) ? i : k, -1), art = H.findIndex(h => /^(code )?article/.test(h)), site = H.findIndex(h => /^site/.test(h));
+    if (c >= 0 && art >= 0) return { type: "pmp", map: Object.assign({ article: art, pmp: c }, site >= 0 ? { site } : {}), date: Ref.dateExtraction({ titre }), colonne: headers[c] };
+    throw new Error("fichier non reconnu : ni YListOFFerm (Flag Suivi, Centre de charge), ni encours de charge (N° Ordre, N°Op, QtéRest), ni prix (Site, Article, PMP)");
+  }
   const map = Ref.guessMapping(type, headers, null), manque = Ref.TYPES[type].fields.filter(f => f.req && map[f.k] === undefined).map(f => f.label);
   if (manque.length) throw new Error("colonnes introuvables : " + manque.join(", "));
   return { type, map, date: Ref.dateExtraction({ titre }) };
@@ -114,6 +118,19 @@ function collecteur(infos, id) {
     }, finir() { lus.set(id, rows); return Object.assign(res, { sites, situations }); } };
   }
   const ofs = new Map(), g = (r, k) => map[k] === undefined ? "" : r[map[k]];
+  if (type === "pmp") {
+    const prix = new Map(), sites = {}; let double = 0;
+    const non = m => { res.rejets++; res.motifs[m] = (res.motifs[m] || 0) + 1; };
+    return { recevoir(paquet) {
+      res.lignes += paquet.length;
+      for (const r of paquet) {
+        const A = Ref.norm(g(r, "article")), S = Ref.norm(g(r, "site")), v = Ref.num(g(r, "pmp"));
+        if (!A) { non("Article vide"); continue; } if (v === null) { non("PMP vide ou en erreur"); continue; }
+        const k = A + "|" + S; if (prix.has(k) && Math.abs(prix.get(k) - v) > 1e-6) double++;
+        prix.set(k, v); if (S) sites[S] = (sites[S] || 0) + 1;
+      }
+    }, finir() { return Object.assign(res, { prix: [...prix], sites, colonne: infos.colonne, double }); } };
+  }
   return { recevoir(paquet) {
     res.lignes += paquet.length;
     for (const r of paquet) {
