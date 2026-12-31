@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deuxième recoupement — Inventaire des encours SOPAL</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .r2-tabs { margin-top: 12px; } .r2-tabs button:disabled { opacity: .45; cursor: not-allowed; }
+  .r2-zone { display: block; border: 2px dashed #9aa5b1; border-radius: 8px; padding: 18px; text-align: center; cursor: pointer; background: #fff; }
+  .r2-zone.on, .r2-zone:hover, .r2-zone:focus-within { border-color: #0b5ed7; background: #f2f7ff; } .r2-zone input { display: block; margin: 10px auto 0; max-width: 100%; }
+  .r2-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .r2-barre { height: 6px; border-radius: 3px; background: #dde3ea; overflow: hidden; margin-top: 4px; min-width: 140px; } .r2-barre i { display: block; height: 100%; background: #0b5ed7; }
+  table.t.rec.r2 td, table.t.rec.r2 th { padding: 8px; } table.t.rec.r2 td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.t.rec.r2 thead th { position: sticky; top: 0; z-index: 1; } table.t.rec.r2 .av { color: var(--muted); } table.t.rec.r2 .chip { margin: 1px 0; white-space: normal; }
+  table.t.rec.r2 .dif { font-weight: bold; } table.t.rec.r2 .dif.p { color: #b42318; } table.t.rec.r2 .dif.m { color: #8a5300; } table.t.rec.r2 .gr { border-left: 2px solid #c5cfdb; }
+  table.t.rec.r2 .moins2 { color: #8a5300; } table.t.rec.r2 .plus2 { color: #1a7f37; }
+  .r2-kpis button { font: inherit; border: 1px solid transparent; background: #fff; cursor: pointer; text-align: center; } .r2-kpis button.on { border-color: var(--navy); background: #eef4fb; } .r2-kpis button:focus-visible { outline: 2px solid #0b5ed7; }
+</style>
+<script src="config.js?v=4.3.0"></script>
+<script src="store.js?v=4.3.0"></script>
+<script src="common.js?v=4.3.0"></script>
+<script src="ref.js?v=4.3.0"></script>
+<script src="xls.js?v=4.3.0"></script>
+<script src="xlsx.js?v=4.3.0"></script>
+</head>
+<body>
+<div class="suivi">
+  <h2>Deuxième recoupement et comparaison</h2>
+  <div id="msg"></div>
+  <div class="tabs r2-tabs" id="tabs" role="tablist">
+    <button data-t="import" class="on">1. Fichiers et calcul</button><button data-t="recoup" disabled>2. Deuxième recoupement</button><button data-t="comp" disabled>3. Comparaison</button><button data-t="ano" disabled>4. Anomalies</button>
+  </div>
+
+  <div data-p="import">
+    <div class="box">
+      <p style="margin-top:0">Ajoutez <b>YListOFFerm</b> et <b>un encours de charge par site</b>. Les fichiers sont lus dans ce navigateur seulement : cette page n'écrit rien dans Firebase et ne modifie ni les saisies, ni les référentiels, ni le premier recoupement.</p>
+      <label class="r2-zone" id="zone"><span id="zone-txt">Chargement de la page… Le choix des fichiers sera possible dans un instant.</span><input type="file" id="files" disabled autocomplete="off" multiple accept=".xlsx,.xls,.csv,.txt"></label>
+      <div id="liste" style="margin-top:12px"></div>
+      <div id="manque"></div>
+      <div class="r2-actions"><button class="b primary" id="go" disabled>▶️ Lancer le deuxième calcul</button><button class="b hidden" id="xl1">📥 Télécharger l'Excel consolidé</button><span class="muted" id="raison"></span><span class="muted" id="etat" aria-live="polite"></span></div>
+    </div>
+    <div class="box hidden" id="synthese" style="margin-top:12px"></div>
+  </div>
+
+  <div data-p="recoup" class="hidden"><div class="box">
+    <div class="kpis r2-kpis" id="k2"></div>
+    <div class="rec-filtres" style="margin-top:12px"><input id="q2" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s2" aria-label="Site"></select><select id="f2" aria-label="Atelier du flux"></select><span class="muted fin" id="n2"></span></div>
+    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th>Article</th><th>Flux (encours de charge)</th><th>OF</th><th class="n">Qté prévue</th><th class="n">Total saisi</th><th class="n">Écart</th><th>Saisie par atelier</th><th>Résultat</th></tr></thead><tbody id="tb2"></tbody></table></div>
+    <div id="p2" style="text-align:center;margin-top:8px"></div>
+  </div></div>
+
+  <div data-p="comp" class="hidden"><div class="box">
+    <div class="tools"><span class="left muted">Cliquez sur une carte pour filtrer. Une ligne peut avoir plusieurs différences.</span><button class="b" id="xl3">📥 Télécharger l'Excel consolidé</button></div>
+    <div class="kpis r2-kpis" id="k3"></div>
+    <div class="rec-filtres" style="margin-top:12px"><input id="q3" placeholder="Rechercher un article ou un OF" aria-label="Rechercher un article ou un OF"><select id="s3" aria-label="Site"></select><select id="r3" aria-label="Résultat du deuxième recoupement"></select><span class="muted fin" id="n3"></span></div>
+    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th rowspan="2">Article</th><th rowspan="2">OF et site</th><th rowspan="2">Flux</th><th colspan="3" class="gr" style="text-align:center">Quantité prévue</th><th colspan="3" class="gr" style="text-align:center">Écart (saisi − prévu)</th><th rowspan="2" class="gr">Résultat</th><th rowspan="2">Différences</th></tr>
+      <tr><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th><th class="n gr">1er</th><th class="n">2e</th><th class="n">Diff.</th></tr></thead><tbody id="tb3"></tbody></table></div>
+    <div id="p3" style="text-align:center;margin-top:8px"></div>
+  </div></div>
+
+  <div data-p="ano" class="hidden"><div class="box">
+    <div class="rec-filtres"><input id="q4" placeholder="Rechercher un article ou un OF" aria-label="Rechercher"><select id="t4" aria-label="Type d'anomalie" style="max-width:560px"></select><span class="muted fin" id="n4"></span></div>
+    <div class="rec-wrap"><table class="t rec r2"><thead><tr><th>Anomalie</th><th>Site</th><th>OF</th><th>Article</th><th>Détail</th></tr></thead><tbody id="tb4"></tbody></table></div>
+    <div id="p4" style="text-align:center;margin-top:8px"></div>
+  </div></div>
+</div>
+<script>["dragover", "drop"].forEach(x => window.addEventListener(x, e => e.preventDefault()));</script>
+<script src="recoupement2.js?v=4.3.1"></script>
+</body>
+</html>

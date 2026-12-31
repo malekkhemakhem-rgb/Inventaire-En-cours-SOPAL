@@ -92,6 +92,7 @@
     const links = [];
     if (u.role !== "manager") links.push(["inventaire", "inventaire.html", "Fiche d'inventaire"]);
     links.push(["recoupement", "recoupement.html", "Recoupement"]);
+    if (["admin", "planification"].includes(u.role)) links.push(["recoupement2", "recoupement2.html", "2e recoupement"]);
     links.push(["suivi", "suivi.html", "Suivi"]);
     if (can.piloter(ctx)) links.push(["admin", "admin.html", "Administration"]);
     const camp = c ? `${esc(c.libelle)} · ${esc(statutCampagne(c.statut))}` : "Aucune campagne ouverte";

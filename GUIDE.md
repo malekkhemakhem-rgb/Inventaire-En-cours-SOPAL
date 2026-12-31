@@ -1,4 +1,4 @@
-# Inventaire des encours SOPAL — v4.2.0 : guide de mise en service
+# Inventaire des encours SOPAL — v4.3.0 : guide de mise en service
 
 La v2.1 garde l'interface de la v1 (connexion, fiche d'inventaire, page Suivi) avec les améliorations du cahier des charges v2.
 
@@ -99,6 +99,14 @@ Référentiels X3 > « Gamme de fabrication (GAMMEFAB) » > Importer l'état X3 
 - **Mail au manager** : le site télécharge un brouillon de mail (.eml) avec l'objet, le texte et le récapitulatif Excel joint. L'ouvrir dans Outlook, cliquer sur Envoyer, puis « Confirmer l'envoi du mail » sur le site pour enregistrer la date. Destinataires : comptes actifs de rôle Manager ayant une adresse e-mail (Administration > Utilisateurs), pour leurs ateliers, ou pour tous si aucun atelier n'est coché. Objet et texte : MAIL_VALIDATION_OBJET et MAIL_VALIDATION_CORPS dans config.js.
 - **Rôle Manager** : consulte le Recoupement et le Suivi, ne saisit rien. « Valider le recoupement » donne le statut final « Validé par le manager » ; « Renvoyer au superviseur » (motif demandé) rend la liste modifiable. L'administrateur peut enregistrer la validation d'un manager sans compte, et annuler une validation, même finale.
 - **Historique** : chaque validation, mail généré, envoi, renvoi et annulation est gardé, avec la liste validée du moment. « Tous les ateliers » affiche le tableau de suivi de tous les ateliers. Si la liste change après la validation (autre atelier rouvert, nouvel import), un message le signale.
+
+### Deuxième recoupement (menu « 2e recoupement », administrateur et planification)
+
+- **Lecture seule** : la page lit les saisies, les clôtures et les remarques dans Firebase et n'y écrit rien. Les fichiers importés restent dans le navigateur ; ils sont à recharger si la page est fermée. Le premier recoupement et les référentiels ne changent pas.
+- **Fichiers** : YListOFFerm (un ou plusieurs fichiers) et un encours de charge par site, déposés ensemble. Le site d'un encours est proposé d'après ses OF communs avec YListOFFerm ; il reste modifiable.
+- **Flux** : ateliers des opérations restantes de l'OF dans l'encours de charge, dans l'ordre des opérations. OF absent de l'encours : tous ses centres de charge de YListOFFerm, signalé dans Anomalies. Les ateliers non concernés par l'inventaire sont retirés.
+- **Calcul** : mêmes règles que le premier (quantité prévue, matières premières et tolérance, lien, cumul article et composant, exclusions YITMMASTER, exception des articles en 17). Tous les ateliers sont considérés comme terminés.
+- **Comparaison** : une ligne par OF et article, avec les valeurs des deux calculs, la différence et sa cause. L'Excel consolidé (8 feuilles) se télécharge à la fin du calcul.
 - L'encours de charge (YENC-CHARG) n'est plus utilisé et a été retiré des référentiels.
 ## 3 bis-a. Gestion multi-sites
 

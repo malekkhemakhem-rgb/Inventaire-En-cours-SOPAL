@@ -2,6 +2,9 @@
    Référentiels X3 : définition, chargement, index et règles de gestion
    ===================================================================== */
 (function () {
+  // Moteur de calcul. « Ref » est l'instance du site (référentiels Firebase) ; la page Deuxième recoupement en crée une autre
+  // avec creerRef(), alimentée par ses propres fichiers : les deux calculs suivent les mêmes règles sans se mélanger.
+  function creerRef() {
   const CFG = window.APP_CONFIG;
 
   const TYPES = {
@@ -186,6 +189,14 @@
     buildIndex(wantOF ? simple.concat(["ofs", "liens"]) : simple);
   }
 
+  // Deuxième recoupement : données des fichiers importés dans la page (rien n'est lu ni écrit dans Firebase).
+  // of : résultat de deriveOF ; articles, exclus : ceux de YITMMASTER ; fluxOF : Map OF -> centres de charge (encours de charge, ordre des opérations)
+  function chargerFichiers({ of, articles, exclus, fluxOF }) {
+    Object.assign(data, of, { articles, exclus, fluxOF, gamme: null, charge: null });
+    ["ofencours", "ofs", "liens", "articles", "exclus"].forEach(t => meta[t] = { fichier: "import local" });
+    buildIndex(["articles", "exclus", "ofs", "liens"]);
+  }
+
   const idx = {};
   const pushTo = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
   // Atelier = désignation regroupant un ou plusieurs centres de charge X3 (un seul superviseur)
@@ -343,6 +354,7 @@
         }
       }
       const realOF = meta.ofencours && !meta.ofencours.initial;
+      if (data.fluxOF) idx.gammeFlux = new Map();
       if (realOF && idx.gammeFlux) {
         idx.fluxOf = new Map(); idx.flux = new Map(); idx.fluxByAtelier = new Map();
         const add = (O, A, p, ats, origine) => {
@@ -360,8 +372,16 @@
         const vus = new Set();
         // les ateliers non concernés par l'inventaire sont retirés du flux (ils ne sont ni attendus ni bloquants)
         const garde = ats => ats.filter(a => a && (!concernes || concernes.has(a)));
-        idx.ateliersNonConcernes = concernes ? [...new Set([...idx.gammeFlux.values()].flatMap(G => [...G.values()].flat()))].filter(a => !concernes.has(a)) : [];
-        const fluxBrut = (A, O, centre) => { const G = idx.gammeFlux.get(siteOF(O)), g = G && G.get(A);
+        const centresOF = O => data.fluxOF && data.fluxOF.get(O), ateliersOF = O => [...new Set((centresOF(O) || []).map(c => grp(c, siteOF(O))))];
+        const parcours = data.fluxOF ? [...data.fluxOF.keys()].flatMap(ateliersOF) : [...idx.gammeFlux.values()].flatMap(G => [...G.values()].flat());
+        idx.ateliersNonConcernes = concernes ? [...new Set(parcours)].filter(a => !concernes.has(a)) : [];
+        const fluxBrut = (A, O, centre) => {
+          if (data.fluxOF) {                                               // flux de l'OF : ateliers de ses opérations restantes
+            if ((centresOF(O) || []).length) return [garde(ateliersOF(O)), "encours de charge"];
+            // plusieurs centres possibles pour la même opération (ex. 13 et DZASS) : tous sont retenus
+            return [garde([...new Set((idx.ofByOF.get(O) || []).map(x => x.atelier))].sort()), "OF absent de l'encours de charge : centres de charge de YListOFFerm"];
+          }
+          const G = idx.gammeFlux.get(siteOF(O)), g = G && G.get(A);
           if (g && g.length) return [garde(g), "gamme de l'article"];
           const c = garde([centre]);                                       // article absent de la gamme de son site
           return [c.length ? c : garde([...new Set((idx.ofByOF.get(O) || []).map(x => x.atelier))]), "article absent de la gamme de son site : centre de charge de l'OF"]; };
@@ -780,5 +800,8 @@
     return out;
   }
 
-  window.Ref = { ignore, lignesUtiles, ofAdmis, admis, motifSite, detecter, sitesAnnonces, dateExtraction, siteOF, exclu, connu, grp, listeSites, sitesAtelier, estSite, SITE_PRINCIPAL, transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsParSite, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  return { chargerFichiers, ignore, lignesUtiles, ofAdmis, admis, motifSite, detecter, sitesAnnonces, dateExtraction, siteOF, exclu, connu, grp, listeSites, sitesAtelier, estSite, SITE_PRINCIPAL, transforme, saisiesParOF, depassement, msgDep, msgMoins, MP, setRegleMP, estMP, ofMP, limiteLigne, detailPrevues, estConcerne, prevueLigne, deriveCharge, recoupementFlux, tableauRecoupement, attenduComposant, setAteliers, ofsParSite, deriveOF, fold, TYPES, ORDER, load, data, meta, idx, guessMapping, buildRows, check, coverage, search, norm, num, loadInitial };
+  }
+  window.creerRef = creerRef;
+  window.Ref = creerRef();
 })();
